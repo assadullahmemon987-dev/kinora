@@ -10,7 +10,8 @@ export function createApp({ apiKey, apiSecret, livekitUrl, store = new ClassStor
   app.use(express.json({ limit: '10kb' }));
   app.use((req, res, next) => {
     res.set('Access-Control-Allow-Origin', '*');
-    res.set('Access-Control-Allow-Headers', 'Content-Type, X-Teacher-Key, X-File-Name');
+    res.set('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+    res.set('Access-Control-Allow-Headers', 'Content-Type, X-Teacher-Key, X-File-Name, X-Title');
     if (req.method === 'OPTIONS') return res.sendStatus(204);
     next();
   });
@@ -73,11 +74,62 @@ export function createApp({ apiKey, apiSecret, livekitUrl, store = new ClassStor
     }
   });
 
+  // ----- Class library: permanent materials students can open any time with the class code -----
+
+  const isTeacher = (req, cls) => cls && req.get('X-Teacher-Key') === cls.teacherKey;
+  const kindOf = (name) => {
+    const ext = name.split('.').pop().toLowerCase();
+    if (['m4a', 'mp3', 'aac', 'wav', 'ogg'].includes(ext)) return 'audio';
+    if (['png', 'jpg', 'jpeg', 'gif', 'webp'].includes(ext)) return 'image';
+    if (ext === 'pdf') return 'pdf';
+    if (['ppt', 'pptx'].includes(ext)) return 'slides';
+    return 'document';
+  };
+
+  app.get('/classes/:code/library', (req, res) => {
+    const cls = store.get(req.params.code);
+    if (!cls) return res.status(404).json({ error: 'No class found with that code.' });
+    res.json({ title: cls.title, items: cls.library ?? [] });
+  });
+
+  // Add a link (e.g. Google Drive) to the library.
+  app.post('/classes/:code/library/links', (req, res) => {
+    const cls = store.get(req.params.code);
+    if (!isTeacher(req, cls)) return res.status(403).json({ error: 'Only the teacher can add materials.' });
+    const { title, url } = req.body ?? {};
+    if (typeof url !== 'string' || !url.startsWith('https://')) return res.status(400).json({ error: 'The link must start with https://' });
+    const name = String(title || url).slice(0, 120);
+    res.status(201).json(store.addToLibrary(cls, { kind: 'link', title: name, url, size: 0 }));
+  });
+
+  // Upload a file or voice note (max 25 MB) to the library. Kept until the teacher deletes it.
+  app.post('/classes/:code/library/files', express.raw({ type: '*/*', limit: MAX_FILE_BYTES }), async (req, res) => {
+    const cls = store.get(req.params.code);
+    if (!isTeacher(req, cls)) return res.status(403).json({ error: 'Only the teacher can add materials.' });
+    try {
+      const name = decodeURIComponent(req.get('X-File-Name') || 'file');
+      const f = await files.save(cls.code, name, req.body, { permanent: true });
+      const title = decodeURIComponent(req.get('X-Title') || '') || f.name;
+      res.status(201).json(store.addToLibrary(cls, { kind: kindOf(f.name), title: title.slice(0, 120), url: f.url, fileId: f.id, size: f.size }));
+    } catch (e) {
+      res.status(400).json({ error: e.message });
+    }
+  });
+
+  app.delete('/classes/:code/library/:id', async (req, res) => {
+    const cls = store.get(req.params.code);
+    if (!isTeacher(req, cls)) return res.status(403).json({ error: 'Only the teacher can delete materials.' });
+    const item = store.removeFromLibrary(cls, req.params.id);
+    if (item?.fileId) await files.remove(item.fileId);
+    res.sendStatus(204);
+  });
+
   app.get('/files/:id/:name', async (req, res) => {
     const f = await files.get(req.params.id);
     if (!f) return res.status(404).json({ error: 'This file has expired or does not exist.' });
     res.set('Content-Type', f.type);
-    res.set('Content-Disposition', `attachment; filename="${encodeURIComponent(f.name)}"`);
+    const inline = /^(image|audio)\/|pdf$/.test(f.type);
+    res.set('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename="${encodeURIComponent(f.name)}"`);
     res.sendFile(f.path);
   });
 

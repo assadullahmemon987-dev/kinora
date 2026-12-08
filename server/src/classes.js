@@ -35,6 +35,21 @@ export class ClassStore {
     return cls;
   }
 
+  addToLibrary(cls, item) {
+    cls.library ??= [];
+    const entry = { id: randomBytes(8).toString('hex'), addedAt: new Date().toISOString(), ...item };
+    cls.library.unshift(entry);
+    this.persist();
+    return entry;
+  }
+
+  removeFromLibrary(cls, id) {
+    const item = (cls.library ?? []).find((i) => i.id === id);
+    cls.library = (cls.library ?? []).filter((i) => i.id !== id);
+    this.persist();
+    return item;
+  }
+
   get(code) {
     return this.byCode.get(String(code).replace(/\D/g, ''));
   }

@@ -45,3 +45,28 @@ test('teacher uploads a file, students download it, others cannot upload', () =>
   assert.equal(d.headers.get('content-type'), 'application/pdf');
   assert.equal(await d.text(), '%PDF-hello');
 }));
+
+test('library: teacher adds link and voice note, students list them, files survive cleanup', async () => {
+  const { FileStore } = await import('../src/files.js');
+  const files = new FileStore((await import('node:fs')).mkdtempSync('/tmp/kin-'));
+  const app = createApp({ apiKey: 'devkey', apiSecret: 'secretsecretsecretsecretsecret12', livekitUrl: 'wss://x', files });
+  const srv = app.listen(0);
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  try {
+    const c = (await post(base, '/classes', {})).body;
+    const h = { 'X-Teacher-Key': c.teacherKey, 'Content-Type': 'application/json' };
+    let r = await fetch(`${base}/classes/${c.code}/library/links`, { method: 'POST', headers: h, body: JSON.stringify({ title: 'Week 1 slides', url: 'https://drive.google.com/x' }) });
+    assert.equal(r.status, 201);
+    r = await fetch(`${base}/classes/${c.code}/library/files`, { method: 'POST', headers: { ...h, 'Content-Type': 'application/octet-stream', 'X-File-Name': 'voice.m4a', 'X-Title': 'Homework%20help' }, body: 'audio' });
+    const voice = await r.json();
+    assert.equal(voice.kind, 'audio');
+    assert.equal(voice.title, 'Homework help');
+    assert.equal((await fetch(`${base}/classes/${c.code}/library/links`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"url":"https://a"}' })).status, 403);
+    const lib = await (await fetch(`${base}/classes/${c.code}/library`)).json();
+    assert.equal(lib.items.length, 2);
+    assert.equal(await files.cleanup(Date.now() + 30 * 864e5), 0);
+    assert.equal((await fetch(base + voice.url)).status, 200);
+    assert.equal((await fetch(`${base}/classes/${c.code}/library/${voice.id}`, { method: 'DELETE', headers: h })).status, 204);
+    assert.equal((await fetch(base + voice.url)).status, 404);
+  } finally { srv.close(); }
+});

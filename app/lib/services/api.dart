@@ -54,6 +54,47 @@ class KinoraApi {
     return SharedFile(data['name'], '$base${data['url']}', data['size'] as int);
   }
 
+  // ----- Class library (permanent materials) -----
+
+  static Future<ClassLibrary> library(String code) async {
+    final base = await serverUrl();
+    final res = await http.get(Uri.parse('$base/classes/${code.replaceAll(RegExp(r'\D'), '')}/library')).timeout(const Duration(seconds: 15));
+    final data = jsonDecode(res.body) as Map<String, dynamic>;
+    if (res.statusCode >= 400) throw KinoraException(data['error']?.toString() ?? 'Could not load materials.');
+    return ClassLibrary(
+      '${data['title']}',
+      [for (final m in data['items'] as List) LibraryItem.fromJson(m as Map<String, dynamic>, base)],
+    );
+  }
+
+  static Future<void> addLibraryLink(String code, String teacherKey, String title, String url) async {
+    final base = await serverUrl();
+    final res = await http.post(Uri.parse('$base/classes/$code/library/links'),
+        headers: {'Content-Type': 'application/json', 'X-Teacher-Key': teacherKey},
+        body: jsonEncode({'title': title, 'url': url}));
+    if (res.statusCode >= 400) throw KinoraException(jsonDecode(res.body)['error']?.toString() ?? 'Could not add link.');
+  }
+
+  static Future<void> addLibraryFile(String code, String teacherKey, String fileName, List<int> bytes, {String? title}) async {
+    final base = await serverUrl();
+    final res = await http
+        .post(Uri.parse('$base/classes/$code/library/files'),
+            headers: {
+              'Content-Type': 'application/octet-stream',
+              'X-Teacher-Key': teacherKey,
+              'X-File-Name': Uri.encodeComponent(fileName),
+              'X-Title': Uri.encodeComponent(title ?? ''),
+            },
+            body: bytes)
+        .timeout(const Duration(minutes: 3));
+    if (res.statusCode >= 400) throw KinoraException(jsonDecode(res.body)['error']?.toString() ?? 'Upload failed.');
+  }
+
+  static Future<void> deleteLibraryItem(String code, String teacherKey, String id) async {
+    final base = await serverUrl();
+    await http.delete(Uri.parse('$base/classes/$code/library/$id'), headers: {'X-Teacher-Key': teacherKey});
+  }
+
   static Future<JoinInfo> join({required String code, required String name, String? teacherKey}) async {
     final data = await _post('/join', {'code': code, 'name': name, 'teacherKey': teacherKey});
     return JoinInfo(
@@ -118,4 +159,23 @@ class SharedFile {
   final int size;
   Map<String, dynamic> toJson() => {'name': name, 'url': url, 'size': size};
   static SharedFile fromJson(Map m) => SharedFile('${m['name']}', '${m['url']}', (m['size'] as num?)?.toInt() ?? 0);
+}
+
+class ClassLibrary {
+  ClassLibrary(this.title, this.items);
+  final String title;
+  final List<LibraryItem> items;
+}
+
+class LibraryItem {
+  LibraryItem(this.id, this.kind, this.title, this.url, this.size, this.addedAt);
+  final String id, kind, title, url;
+  final int size;
+  final DateTime addedAt;
+
+  static LibraryItem fromJson(Map<String, dynamic> m, String base) {
+    final url = '${m['url']}';
+    return LibraryItem('${m['id']}', '${m['kind']}', '${m['title']}', url.startsWith('/') ? '$base$url' : url,
+        (m['size'] as num?)?.toInt() ?? 0, DateTime.tryParse('${m['addedAt']}') ?? DateTime.now());
+  }
 }

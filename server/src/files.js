@@ -22,6 +22,11 @@ const TYPES = {
   gif: 'image/gif',
   webp: 'image/webp',
   txt: 'text/plain',
+  m4a: 'audio/mp4',
+  mp3: 'audio/mpeg',
+  aac: 'audio/aac',
+  wav: 'audio/wav',
+  ogg: 'audio/ogg',
 };
 
 export class FileStore {
@@ -29,15 +34,16 @@ export class FileStore {
     this.dir = dir;
   }
 
-  async save(classCode, name, bytes) {
+  // permanent: library items are never auto-deleted.
+  async save(classCode, name, bytes, { permanent = false } = {}) {
     const safeName = path.basename(name).replace(/[^\w.\- ()]/g, '_').slice(0, 100) || 'file';
     const ext = safeName.split('.').pop().toLowerCase();
-    if (!TYPES[ext]) throw new Error('Allowed files: PDF, PowerPoint, Word, Excel, images and text.');
+    if (!TYPES[ext]) throw new Error('Allowed files: PDF, PowerPoint, Word, Excel, images, audio and text.');
     if (!bytes?.length) throw new Error('The file is empty.');
     await mkdir(this.dir, { recursive: true });
     const id = randomBytes(12).toString('hex');
     await writeFile(path.join(this.dir, id), bytes);
-    await writeFile(path.join(this.dir, `${id}.json`), JSON.stringify({ classCode, name: safeName, size: bytes.length }));
+    await writeFile(path.join(this.dir, `${id}.json`), JSON.stringify({ classCode, name: safeName, size: bytes.length, permanent }));
     return { id, name: safeName, size: bytes.length, url: `/files/${id}/${encodeURIComponent(safeName)}` };
   }
 
@@ -57,10 +63,25 @@ export class FileStore {
     let names = [];
     try { names = await readdir(this.dir); } catch { return 0; }
     let removed = 0;
-    for (const n of names) {
-      const p = path.join(this.dir, n);
-      if (now - (await stat(p)).mtimeMs > KEEP_DAYS * 864e5) { await rm(p, { force: true }); removed++; }
+    for (const n of names.filter((x) => x.endsWith('.json'))) {
+      const id = n.slice(0, -5);
+      const metaPath = path.join(this.dir, n);
+      try {
+        const meta = JSON.parse(await readFile(metaPath, 'utf8'));
+        if (meta.permanent) continue;
+        if (now - (await stat(metaPath)).mtimeMs > KEEP_DAYS * 864e5) {
+          await rm(path.join(this.dir, id), { force: true });
+          await rm(metaPath, { force: true });
+          removed++;
+        }
+      } catch { /* skip unreadable */ }
     }
     return removed;
+  }
+
+  async remove(id) {
+    if (!/^[a-f0-9]{24}$/.test(id)) return;
+    await rm(path.join(this.dir, id), { force: true });
+    await rm(path.join(this.dir, `${id}.json`), { force: true });
   }
 }

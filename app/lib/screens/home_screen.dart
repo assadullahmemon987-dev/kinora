@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../services/api.dart';
 import '../theme.dart';
 import 'classroom_screen.dart';
+import 'library_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -105,6 +106,16 @@ class _HomeScreenState extends State<HomeScreen> {
                 icon: const Icon(Icons.login),
                 label: const Text('Join class'),
               ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: () {
+                  final code = _code.text.replaceAll(RegExp(r'\D'), '');
+                  if (code.length != 9) return _snack('Enter the 9-digit class code first.');
+                  Navigator.of(context).push(MaterialPageRoute(builder: (_) => LibraryScreen(code: code)));
+                },
+                icon: const Icon(Icons.folder_open),
+                label: const Text('Class materials'),
+              ),
               const SizedBox(height: 36),
               Row(children: [
                 Text('My classes (teacher)', style: Theme.of(context).textTheme.titleMedium),
@@ -122,11 +133,19 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: ListTile(
                     title: Text(c.title),
                     subtitle: Text('Code ${c.code.substring(0, 3)} ${c.code.substring(3, 6)} ${c.code.substring(6)}'),
-                    trailing: FilledButton(
-                      onPressed: _busy ? null : () => _join(code: c.code, teacherKey: c.teacherKey),
-                      style: FilledButton.styleFrom(backgroundColor: KinoraColors.coral),
-                      child: const Text('Start'),
-                    ),
+                    trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                      IconButton(
+                        tooltip: 'Class materials',
+                        icon: const Icon(Icons.folder_open),
+                        onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                            builder: (_) => LibraryScreen(code: c.code, teacherKey: c.teacherKey))),
+                      ),
+                      FilledButton(
+                        onPressed: _busy ? null : () => _join(code: c.code, teacherKey: c.teacherKey),
+                        style: FilledButton.styleFrom(backgroundColor: KinoraColors.coral),
+                        child: const Text('Start'),
+                      ),
+                    ]),
                     onLongPress: () async {
                       await SavedClass.remove(c.code);
                       final list = await SavedClass.load();
