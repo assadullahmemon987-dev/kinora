@@ -5,7 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// Talks to the Kinora class server (class codes and join passes).
 class KinoraApi {
-  static const defaultServer = 'https://api.example.duckdns.org';
+  static const defaultServer = 'https://mehranphysics.duckdns.org';
 
   static Future<String> serverUrl() async {
     final prefs = await SharedPreferences.getInstance();
@@ -20,9 +20,6 @@ class KinoraApi {
 
   static Future<Map<String, dynamic>> _post(String path, Map<String, dynamic> body) async {
     final base = await serverUrl();
-    if (base == defaultServer) {
-      throw KinoraException('The class server is not set up yet. Tap the gear icon (Settings) and enter your server address.');
-    }
     final http.Response res;
     try {
       res = await http
