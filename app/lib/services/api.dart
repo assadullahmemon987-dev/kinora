@@ -18,10 +18,17 @@ class KinoraApi {
 
   static Future<Map<String, dynamic>> _post(String path, Map<String, dynamic> body) async {
     final base = await serverUrl();
-    final res = await http
-        .post(Uri.parse('$base$path'),
-            headers: {'Content-Type': 'application/json'}, body: jsonEncode(body))
-        .timeout(const Duration(seconds: 15));
+    if (base == defaultServer) {
+      throw KinoraException('The class server is not set up yet. Tap the gear icon (Settings) and enter your server address.');
+    }
+    final http.Response res;
+    try {
+      res = await http
+          .post(Uri.parse('$base$path'), headers: {'Content-Type': 'application/json'}, body: jsonEncode(body))
+          .timeout(const Duration(seconds: 15));
+    } catch (_) {
+      throw KinoraException('Could not reach the class server at $base. Check your internet and the server address in Settings.');
+    }
     final data = jsonDecode(res.body) as Map<String, dynamic>;
     if (res.statusCode >= 400) {
       throw KinoraException(data['error']?.toString() ?? 'Something went wrong.');

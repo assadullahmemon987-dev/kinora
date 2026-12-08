@@ -94,6 +94,23 @@ class _HomeScreenState extends State<HomeScreen> {
               Text('Live classes, simply.', style: Theme.of(context).textTheme.headlineMedium),
               const SizedBox(height: 24),
               TextField(controller: _name, decoration: const InputDecoration(labelText: 'Your name')),
+              const SizedBox(height: 24),
+              Card(
+                color: KinoraColors.coral.withValues(alpha: 0.12),
+                child: ListTile(
+                  leading: const Icon(Icons.school, color: KinoraColors.coral),
+                  title: const Text('I am a teacher'),
+                  subtitle: const Text('Create a class to get a code for your students'),
+                  trailing: FilledButton(
+                    onPressed: _busy ? null : _newClass,
+                    style: FilledButton.styleFrom(backgroundColor: KinoraColors.coral),
+                    child: const Text('Create class'),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 24),
+              Text('I am a student', style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 8),
               const SizedBox(height: 16),
               TextField(
                 controller: _code,
@@ -118,7 +135,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               const SizedBox(height: 36),
               Row(children: [
-                Text('My classes (teacher)', style: Theme.of(context).textTheme.titleMedium),
+                Text('My classes', style: Theme.of(context).textTheme.titleMedium),
                 const Spacer(),
                 TextButton.icon(onPressed: _busy ? null : _newClass, icon: const Icon(Icons.add), label: const Text('New class')),
               ]),
