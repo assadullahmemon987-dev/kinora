@@ -10,8 +10,13 @@ Live video classes for Windows and Android: up to 100 students, 2-hour classes, 
 
 ## Phase 1 features
 
-- Teacher creates a class and gets a fixed 9-digit code to share
-- Students join with the code and their name; cameras and mics off by default
+- Works as an Android app, a Windows app, and in any web browser (Chrome, Edge, Firefox, Opera) at the server's address
+- Student accounts: the teacher adds students; each gets a student ID and 6-digit password. Only listed students can join, a login works on one device at a time, and the teacher can reset or block it
+- Attendance per day, recorded automatically when students join
+- Mic and camera buttons for everyone; teacher can mute or let speak each student, turn a student's camera off or ask them to turn it on, mute all, and allow or stop students unmuting themselves
+
+- Teacher creates a class and gets a fixed 9-digit code
+- Students join with the code, their student ID and password; cameras and mics off by default
 - Teacher video capped at about 540p to stay inside the free 10 TB/month
 - Screen sharing (Windows: choose screen or window; Android: whole screen)
 - Share files (PDF, PowerPoint, Word, Excel, images; up to 25 MB, kept 7 days)
@@ -26,6 +31,8 @@ Every push to `main` builds the apps on GitHub Actions. Open **Actions > latest 
 
 - `Kinora-Android-APK`: install on Android (allow installs from unknown sources)
 - `Kinora-Windows`: unzip and run `kinora.exe`
+
+The web version needs no install: open the server's address (for example `https://api.your-school.duckdns.org`) in a browser. Browser limits: screen sharing works in desktop browsers only (not on phones), and recording uses the teacher's own recorder as in the apps.
 
 Set the server address in the app's settings (gear icon) to your server's `https://api...` address.
 

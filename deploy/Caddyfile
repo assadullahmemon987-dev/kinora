@@ -1,6 +1,16 @@
 {$LIVEKIT_DOMAIN} {
 	reverse_proxy localhost:7880
 }
+
+# Web app + API on one address, e.g. https://api.example.duckdns.org
 {$API_DOMAIN} {
-	reverse_proxy localhost:3000
+	@api path /health /join /classes /classes/* /files/*
+	handle @api {
+		reverse_proxy localhost:3000
+	}
+	handle {
+		root * /srv/web
+		try_files {path} /index.html
+		file_server
+	}
 }

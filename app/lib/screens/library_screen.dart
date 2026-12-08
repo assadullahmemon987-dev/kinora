@@ -1,19 +1,22 @@
-import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
+import 'package:cross_file/cross_file.dart';
 import 'package:record/record.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../services/api.dart';
 import '../theme.dart';
+import '../platform.dart';
 
 /// Permanent class materials: files, Google Drive links and voice notes.
 /// Students open it any time with the class code; the teacher (with the
 /// teacher key saved on their device) can add and delete items.
 class LibraryScreen extends StatefulWidget {
-  const LibraryScreen({super.key, required this.code, this.teacherKey});
+  const LibraryScreen({super.key, required this.code, this.teacherKey, this.student});
   final String code;
   final String? teacherKey;
+  final StudentLogin? student;
   @override
   State<LibraryScreen> createState() => _LibraryScreenState();
 }
@@ -42,7 +45,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
   Future<void> _load() async {
     try {
-      final lib = await KinoraApi.library(widget.code);
+      final lib = await KinoraApi.library(widget.code, teacherKey: widget.teacherKey, student: widget.student);
       setState(() {
         _lib = lib;
         _error = null;
@@ -108,8 +111,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
       setState(() => _recording = false);
       if (path == null) return;
       final title = await _askTitle();
-      final bytes = await File(path).readAsBytes();
-      await _run(() => KinoraApi.addLibraryFile(widget.code, widget.teacherKey!, 'voice-note.m4a', bytes,
+      // Web returns a blob link; apps return a file path.
+      final bytes = isWeb ? (await http.get(Uri.parse(path))).bodyBytes : await XFile(path).readAsBytes();
+      await _run(() => KinoraApi.addLibraryFile(widget.code, widget.teacherKey!, isWeb ? 'voice-note.webm' : 'voice-note.m4a', bytes,
           title: (title == null || title.isEmpty) ? 'Voice note' : title));
       return;
     }
@@ -117,10 +121,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
       _toast('Kinora needs microphone permission to record a voice note.');
       return;
     }
-    final dir = await getTemporaryDirectory();
-    final path = '${dir.path}${Platform.pathSeparator}kinora-${DateTime.now().millisecondsSinceEpoch}.m4a';
-    // 48 kbps AAC: about 3.5 MB for 10 minutes.
-    await _recorder.start(const RecordConfig(encoder: AudioEncoder.aacLc, bitRate: 48000, numChannels: 1), path: path);
+    final path = isWeb
+        ? ''
+        : '${(await getTemporaryDirectory()).path}/kinora-${DateTime.now().millisecondsSinceEpoch}.m4a';
+    // 48 kbps: about 3.5 MB for 10 minutes. Browsers record Opus/WebM.
+    await _recorder.start(
+      RecordConfig(encoder: isWeb ? AudioEncoder.opus : AudioEncoder.aacLc, bitRate: 48000, numChannels: 1),
+      path: path,
+    );
     setState(() {
       _recording = true;
       _recStart = DateTime.now();

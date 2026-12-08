@@ -27,6 +27,7 @@ const TYPES = {
   aac: 'audio/aac',
   wav: 'audio/wav',
   ogg: 'audio/ogg',
+  webm: 'audio/webm',
 };
 
 export class FileStore {

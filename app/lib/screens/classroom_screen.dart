@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
@@ -8,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../services/api.dart';
 import '../services/class_session.dart';
 import '../theme.dart';
+import '../platform.dart';
 
 class ClassroomScreen extends StatefulWidget {
   const ClassroomScreen({super.key, required this.info});
@@ -33,7 +33,7 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
   }
 
   Future<void> _start() async {
-    if (Platform.isAndroid) {
+    if (isAndroidApp) {
       await [Permission.camera, Permission.microphone, Permission.notification].request();
     }
     try {
@@ -44,8 +44,45 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
     if (mounted) setState(() => _connecting = false);
   }
 
+  bool _askingCamera = false;
+
+  bool _endedShown = false;
+
   void _onChange() {
     if (!mounted) return;
+    final ended = s.endedReason;
+    if (ended != null && !_endedShown) {
+      _endedShown = true;
+      showDialog(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Class closed'),
+          content: Text(ended),
+          actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
+        ),
+      ).then((_) {
+        if (mounted) Navigator.of(context).pop();
+      });
+      return;
+    }
+    if (s.cameraRequested && !_askingCamera) {
+      _askingCamera = true;
+      showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Turn on your camera?'),
+          content: const Text('Your teacher asked you to turn on your camera.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Not now')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Turn on')),
+          ],
+        ),
+      ).then((yes) {
+        _askingCamera = false;
+        s.acceptCameraRequest(yes == true);
+      });
+    }
     final n = s.notice;
     if (n != null) {
       s.clearNotice();
@@ -66,7 +103,7 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
   Future<void> _toggleScreenShare() async {
     try {
       if (s.isSharingScreen) return await s.stopScreenShare();
-      if (Platform.isWindows) {
+      if (isWindowsApp) {
         final source = await showDialog<rtc.DesktopCapturerSource>(
           context: context,
           builder: (_) => ScreenSelectDialog(titleText: 'Choose what to share with the class'),
@@ -133,7 +170,7 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Record this class'),
-        content: Text(Platform.isWindows
+        content: Text(!isAndroidApp
             ? 'Students will see a "Recording" badge.\n\n'
                 'To record on this PC, start your recorder now:\n'
                 '- Free OBS Studio: click Start Recording, or\n'
@@ -220,6 +257,11 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
     }
     final speakers = s.students.where((p) => p.isMicrophoneEnabled() || p.isCameraEnabled()).toList();
     final main = screen ?? camera;
+    final studentCams = <MapEntry<String, VideoTrack>>[
+      for (final p in s.students)
+        for (final pub in p.videoTrackPublications)
+          if (pub.source == TrackSource.camera && !pub.muted && pub.track is VideoTrack) MapEntry(p.name, pub.track as VideoTrack),
+    ];
     return Stack(children: [
       Positioned.fill(
         child: main != null
@@ -231,6 +273,17 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
       ),
       if (screen != null && camera != null)
         Positioned(right: 12, bottom: 12, width: 220, height: 124, child: _tile(camera, t?.name ?? 'Teacher')),
+      if (studentCams.isNotEmpty)
+        Positioned(
+          left: 12,
+          bottom: 12,
+          height: 110,
+          right: 250,
+          child: ListView(scrollDirection: Axis.horizontal, children: [
+            for (final e in studentCams.take(6))
+              Padding(padding: const EdgeInsets.only(right: 8), child: SizedBox(width: 180, child: _tile(e.value, e.key))),
+          ]),
+        ),
       if (speakers.isNotEmpty)
         Positioned(
           left: 12,
@@ -259,17 +312,23 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
     final micOn = me?.isMicrophoneEnabled() ?? false;
     final camOn = me?.isCameraEnabled() ?? false;
     final buttons = <Widget>[
-      if (s.canSpeak) ...[
-        _btn(micOn ? Icons.mic : Icons.mic_off, micOn ? 'Mute' : 'Unmute', s.toggleMic, active: micOn),
-        _btn(camOn ? Icons.videocam : Icons.videocam_off, camOn ? 'Stop video' : 'Start video', s.toggleCamera, active: camOn),
-      ],
+      _btn(micOn ? Icons.mic : Icons.mic_off, micOn ? 'Mute' : 'Unmute',
+          s.canSpeak ? s.toggleMic : () => _snack('Raise your hand and the teacher can let you speak.'),
+          active: micOn, disabled: !s.canSpeak),
+      _btn(camOn ? Icons.videocam : Icons.videocam_off, camOn ? 'Stop video' : 'Start video',
+          s.canSpeak ? s.toggleCamera : () => _snack('Raise your hand and the teacher can let you turn on your camera.'),
+          active: camOn, disabled: !s.canSpeak),
       if (!s.isTeacher) _btn(Icons.back_hand, s.handUp ? 'Lower hand' : 'Raise hand', s.toggleHand, active: s.handUp),
       if (s.isTeacher) ...[
-        _btn(Icons.present_to_all, s.isSharingScreen ? 'Stop share' : 'Share screen', _toggleScreenShare,
+        if (canShareScreen)
+          _btn(Icons.present_to_all, s.isSharingScreen ? 'Stop share' : 'Share screen', _toggleScreenShare,
             active: s.isSharingScreen),
         _btn(Icons.attach_file, 'Share file', _shareFile),
         _btn(Icons.add_link, 'Share link', _shareLink),
         _btn(Icons.volume_off, 'Mute all', s.muteAll),
+        _btn(s.studentsMayUnmute ? Icons.record_voice_over : Icons.voice_over_off,
+            s.studentsMayUnmute ? 'Unmute: on' : 'Unmute: off', () => s.setStudentsMayUnmute(!s.studentsMayUnmute),
+            active: s.studentsMayUnmute),
         _btn(Icons.fiber_manual_record, s.recording ? 'Stop rec.' : 'Record', _toggleRecording, active: s.recording),
       ],
       if (!wide) _btn(Icons.forum_outlined, 'Chat & more', _openPanelSheet),
@@ -285,8 +344,12 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
     );
   }
 
-  Widget _btn(IconData icon, String label, VoidCallback onTap, {bool active = false, bool danger = false}) {
-    final color = danger ? KinoraColors.coral : (active ? KinoraColors.tealLight : Colors.white);
+  Widget _btn(IconData icon, String label, VoidCallback onTap, {bool active = false, bool danger = false, bool disabled = false}) {
+    final color = danger
+        ? KinoraColors.coral
+        : disabled
+            ? Colors.white38
+            : (active ? KinoraColors.tealLight : Colors.white);
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),
@@ -435,11 +498,25 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
           leading: Icon(s.raisedHands.contains(p.identity) ? Icons.back_hand : Icons.person_outline,
               color: s.raisedHands.contains(p.identity) ? KinoraColors.coral : null),
           title: Text(p.name),
+          subtitle: Row(children: [
+            Icon(p.isMicrophoneEnabled() ? Icons.mic : Icons.mic_off, size: 16),
+            const SizedBox(width: 6),
+            Icon(p.isCameraEnabled() ? Icons.videocam : Icons.videocam_off, size: 16),
+          ]),
           trailing: !s.isTeacher
               ? null
-              : (p.isMicrophoneEnabled() || p.isCameraEnabled())
-                  ? TextButton(onPressed: () => s.stopSpeaking(p.identity), child: const Text('Mute'))
-                  : TextButton(onPressed: () => s.invite(p.identity), child: const Text('Let speak')),
+              : Row(mainAxisSize: MainAxisSize.min, children: [
+                  IconButton(
+                    tooltip: p.isMicrophoneEnabled() ? 'Mute mic' : 'Let speak (turns mic on)',
+                    icon: Icon(p.isMicrophoneEnabled() ? Icons.mic_off : Icons.mic),
+                    onPressed: () => p.isMicrophoneEnabled() ? s.muteMic(p.identity) : s.invite(p.identity),
+                  ),
+                  IconButton(
+                    tooltip: p.isCameraEnabled() ? 'Turn camera off' : 'Ask to turn camera on',
+                    icon: Icon(p.isCameraEnabled() ? Icons.videocam_off : Icons.videocam),
+                    onPressed: () => p.isCameraEnabled() ? s.stopVideo(p.identity) : s.askCamera(p.identity),
+                  ),
+                ]),
         ),
     ]);
   }

@@ -22,14 +22,15 @@ services:
       - kinora_data:/data
     network_mode: host
   caddy:
-    image: caddy:2
+    build:
+      context: ..
+      dockerfile: deploy/web.Dockerfile
     restart: unless-stopped
     network_mode: host
     environment:
       LIVEKIT_DOMAIN: ${LIVEKIT_DOMAIN}
       API_DOMAIN: ${API_DOMAIN}
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
 volumes:
   caddy_data:

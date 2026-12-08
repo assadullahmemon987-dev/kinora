@@ -20,15 +20,48 @@ test('teacher creates class, teacher and student join with correct roles', () =>
   const t = await post(base, '/join', { code: c.body.code, name: 'Ms A', teacherKey: c.body.teacherKey });
   assert.equal(t.body.role, 'teacher');
   assert.equal(role(t.body.token), 'teacher');
-  const s = await post(base, '/join', { code: c.body.code, name: 'Ali', teacherKey: 'wrong' });
-  assert.equal(s.body.role, 'student');
-  assert.equal(role(s.body.token), 'student');
+  // Without an account, the code alone is not enough.
+  assert.equal((await post(base, '/join', { code: c.body.code, name: 'Ali', teacherKey: 'wrong' })).status, 401);
 }));
 
-test('rejects unknown code and empty name', () => withServer(async (base) => {
+test('student accounts: only listed students join; block, reset, attendance', () => withServer(async (base) => {
+  const c = (await post(base, '/classes', { title: 'Maths' })).body;
+  const t = { 'Content-Type': 'application/json', 'X-Teacher-Key': c.teacherKey };
+  const call = (method, path, body, headers = t) => fetch(base + path, { method, headers, body: body && JSON.stringify(body) })
+    .then(async (r) => ({ status: r.status, body: r.status === 204 ? null : await r.json() }));
+
+  assert.equal((await call('POST', `/classes/${c.code}/students`, { names: ['x'] }, { 'Content-Type': 'application/json' })).status, 403);
+  const added = (await call('POST', `/classes/${c.code}/students`, { names: ['Ali Khan', 'Sara'] })).body.students;
+  assert.equal(added.length, 2);
+  assert.match(added[0].password, /^\d{6}$/);
+  const [ali, sara] = added;
+
+  const ok = await post(base, '/join', { code: c.code, studentId: ali.id, password: ali.password });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.body.role, 'student');
+  assert.equal(ok.body.name, 'Ali Khan');
+  assert.equal(ok.body.identity, `s-${ali.id}`); // same identity on every device
+  assert.equal((await post(base, '/join', { code: c.code, studentId: ali.id, password: '000000' })).status, 401);
+
+  await call('POST', `/classes/${c.code}/students/${sara.id}/block`, { blocked: true });
+  const blocked = await post(base, '/join', { code: c.code, studentId: sara.id, password: sara.password });
+  assert.equal(blocked.status, 401);
+  assert.match(blocked.body.error, /blocked/);
+
+  const reset = (await call('POST', `/classes/${c.code}/students/${ali.id}/reset`)).body;
+  assert.equal((await post(base, '/join', { code: c.code, studentId: ali.id, password: ali.password })).status, reset.password === ali.password ? 200 : 401);
+  assert.equal((await post(base, '/join', { code: c.code, studentId: ali.id, password: reset.password })).status, 200);
+
+  const att = (await call('GET', `/classes/${c.code}/attendance`)).body;
+  assert.deepEqual(att.students.map((s) => [s.name, s.present]), [['Ali Khan', true], ['Sara', false]]);
+
+  // Library needs a login too
+  assert.equal((await fetch(`${base}/classes/${c.code}/library`)).status, 401);
+  assert.equal((await fetch(`${base}/classes/${c.code}/library`, { headers: { 'X-Student-Id': ali.id, 'X-Password': reset.password } })).status, 200);
+}));
+
+test('rejects unknown code', () => withServer(async (base) => {
   assert.equal((await post(base, '/join', { code: '123', name: 'x' })).status, 404);
-  const c = await post(base, '/classes', {});
-  assert.equal((await post(base, '/join', { code: c.body.code, name: ' ' })).status, 400);
 }));
 
 test('teacher uploads a file, students download it, others cannot upload', () => withServer(async (base) => {
@@ -62,7 +95,7 @@ test('library: teacher adds link and voice note, students list them, files survi
     assert.equal(voice.kind, 'audio');
     assert.equal(voice.title, 'Homework help');
     assert.equal((await fetch(`${base}/classes/${c.code}/library/links`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"url":"https://a"}' })).status, 403);
-    const lib = await (await fetch(`${base}/classes/${c.code}/library`)).json();
+    const lib = await (await fetch(`${base}/classes/${c.code}/library`, { headers: h })).json();
     assert.equal(lib.items.length, 2);
     assert.equal(await files.cleanup(Date.now() + 30 * 864e5), 0);
     assert.equal((await fetch(base + voice.url)).status, 200);

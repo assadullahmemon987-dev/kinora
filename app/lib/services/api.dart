@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -8,7 +9,8 @@ class KinoraApi {
 
   static Future<String> serverUrl() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString('server') ?? defaultServer;
+    // The web version is served by the Kinora server itself, so it uses its own address.
+    return prefs.getString('server') ?? (kIsWeb ? Uri.base.origin : defaultServer);
   }
 
   static Future<void> setServerUrl(String url) async {
@@ -63,9 +65,13 @@ class KinoraApi {
 
   // ----- Class library (permanent materials) -----
 
-  static Future<ClassLibrary> library(String code) async {
+  static Future<ClassLibrary> library(String code, {String? teacherKey, StudentLogin? student}) async {
     final base = await serverUrl();
-    final res = await http.get(Uri.parse('$base/classes/${code.replaceAll(RegExp(r'\D'), '')}/library')).timeout(const Duration(seconds: 15));
+    final res = await http.get(Uri.parse('$base/classes/${code.replaceAll(RegExp(r'\D'), '')}/library'), headers: {
+      if (teacherKey != null) 'X-Teacher-Key': teacherKey,
+      if (student != null) 'X-Student-Id': student.id,
+      if (student != null) 'X-Password': student.password,
+    }).timeout(const Duration(seconds: 15));
     final data = jsonDecode(res.body) as Map<String, dynamic>;
     if (res.statusCode >= 400) throw KinoraException(data['error']?.toString() ?? 'Could not load materials.');
     return ClassLibrary(
@@ -102,8 +108,54 @@ class KinoraApi {
     await http.delete(Uri.parse('$base/classes/$code/library/$id'), headers: {'X-Teacher-Key': teacherKey});
   }
 
-  static Future<JoinInfo> join({required String code, required String name, String? teacherKey}) async {
-    final data = await _post('/join', {'code': code, 'name': name, 'teacherKey': teacherKey});
+  // ----- Student accounts (teacher) -----
+
+  static Future<http.Response> _teacher(String method, SavedClass c, String path, [Object? body]) async {
+    final base = await serverUrl();
+    final req = http.Request(method, Uri.parse('$base/classes/${c.code}$path'))
+      ..headers.addAll({'Content-Type': 'application/json', 'X-Teacher-Key': c.teacherKey});
+    if (body != null) req.body = jsonEncode(body);
+    final res = await http.Response.fromStream(await req.send().timeout(const Duration(seconds: 20)));
+    if (res.statusCode >= 400) {
+      throw KinoraException(jsonDecode(res.body)['error']?.toString() ?? 'Something went wrong.');
+    }
+    return res;
+  }
+
+  static Future<List<Student>> students(SavedClass c) async {
+    final data = jsonDecode((await _teacher('GET', c, '/students')).body);
+    return [for (final m in data['students'] as List) Student.fromJson(m)];
+  }
+
+  /// Returns the new students with their passwords (shown only once).
+  static Future<List<Student>> addStudents(SavedClass c, List<String> names) async {
+    final data = jsonDecode((await _teacher('POST', c, '/students', {'names': names})).body);
+    return [for (final m in data['students'] as List) Student.fromJson(m)];
+  }
+
+  static Future<Student> resetPassword(SavedClass c, String id) async =>
+      Student.fromJson(jsonDecode((await _teacher('POST', c, '/students/$id/reset')).body));
+
+  static Future<void> setBlocked(SavedClass c, String id, bool blocked) =>
+      _teacher('POST', c, '/students/$id/block', {'blocked': blocked});
+
+  static Future<void> removeStudent(SavedClass c, String id) => _teacher('DELETE', c, '/students/$id');
+
+  static Future<List<AttendanceRow>> attendance(SavedClass c, DateTime day) async {
+    final d = '${day.year}-${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}';
+    final tz = DateTime.now().timeZoneOffset.inMinutes;
+    final data = jsonDecode((await _teacher('GET', c, '/attendance?day=$d&tz=$tz')).body);
+    return [for (final m in data['students'] as List) AttendanceRow(m['id'], m['name'], m['present'] == true, DateTime.tryParse('${m['firstJoin']}')?.toLocal())];
+  }
+
+  static Future<JoinInfo> join({required String code, String name = '', String? teacherKey, String? studentId, String? password}) async {
+    final data = await _post('/join', {
+      'code': code.replaceAll(RegExp(r'\D'), ''),
+      'name': name,
+      'teacherKey': teacherKey,
+      'studentId': studentId?.trim(),
+      'password': password?.trim(),
+    });
     return JoinInfo(
       teacherKey: teacherKey,
       url: data['url'],
@@ -185,4 +237,40 @@ class LibraryItem {
     return LibraryItem('${m['id']}', '${m['kind']}', '${m['title']}', url.startsWith('/') ? '$base$url' : url,
         (m['size'] as num?)?.toInt() ?? 0, DateTime.tryParse('${m['addedAt']}') ?? DateTime.now());
   }
+}
+
+class Student {
+  Student(this.id, this.name, this.blocked, this.password);
+  final String id, name;
+  final bool blocked;
+  final String? password;
+  static Student fromJson(dynamic m) => Student('${m['id']}', '${m['name']}', m['blocked'] == true, m['password'] as String?);
+}
+
+class AttendanceRow {
+  AttendanceRow(this.id, this.name, this.present, this.firstJoin);
+  final String id, name;
+  final bool present;
+  final DateTime? firstJoin;
+}
+
+/// A student's saved login on this device.
+class StudentLogin {
+  StudentLogin(this.code, this.id, this.password);
+  final String code, id, password;
+
+  static Future<StudentLogin?> load() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString('studentLogin');
+    if (raw == null) return null;
+    final m = jsonDecode(raw);
+    return StudentLogin(m['code'], m['id'], m['password']);
+  }
+
+  Future<void> save() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('studentLogin', jsonEncode({'code': code, 'id': id, 'password': password}));
+  }
+
+  static Future<void> clear() async => (await SharedPreferences.getInstance()).remove('studentLogin');
 }

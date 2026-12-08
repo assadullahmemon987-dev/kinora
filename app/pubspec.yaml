@@ -19,6 +19,7 @@ dependencies:
   flutter_webrtc: ^1.7.0
   record: ^7.2.0
   path_provider: ^2.1.6
+  cross_file: ^0.3.5+5
 
 dev_dependencies:
   flutter_test:

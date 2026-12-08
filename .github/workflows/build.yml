@@ -59,10 +59,27 @@ jobs:
           name: Kinora-Windows
           path: app/build/windows/x64/runner/Release/
 
+  web-app:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get
+      - run: flutter build web --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kinora-Web
+          path: app/build/web/
+
   release:
     # Publishes the apps on the repository's Releases page with plain download buttons.
     if: github.event_name != 'pull_request'
-    needs: [server-tests, android-apk, windows-app]
+    needs: [server-tests, android-apk, windows-app, web-app]
     runs-on: ubuntu-latest
     permissions:
       contents: write

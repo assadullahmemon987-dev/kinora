@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_background/flutter_background.dart';
 import 'package:livekit_client/livekit_client.dart';
 import 'api.dart';
+import '../platform.dart';
 
 /// One chat line in the class.
 class ChatLine {
@@ -38,7 +39,13 @@ class ClassSession extends ChangeNotifier {
   bool handUp = false;
   bool canSpeak = false;
   bool recording = false;
+  /// Teacher setting: when true, every student may turn their own mic and camera on.
+  bool studentsMayUnmute = false;
+  /// Set when the teacher asks this student to turn on their camera.
+  bool cameraRequested = false;
   String? notice;
+  /// Set when the class ended for this device (signed in elsewhere, removed, etc.).
+  String? endedReason;
 
   bool get isTeacher => info.isTeacher;
   LocalParticipant? get me => room.localParticipant;
@@ -71,9 +78,19 @@ class ClassSession extends ChangeNotifier {
         if (!isTeacher) return;
         final to = [e.participant.identity];
         if (recording) _send({'t': 'rec', 'on': true}, to: to);
+        if (studentsMayUnmute) _send({'t': 'cmd', 'a': 'allow-unmute', 'on': true}, to: to);
         for (final f in files) {
           _send({'t': 'file', ...f.toJson()}, to: to);
         }
+      })
+      ..on<RoomDisconnectedEvent>((e) {
+        endedReason = switch (e.reason) {
+          DisconnectReason.duplicateIdentity => 'Your account was signed in on another device, so you were signed out here.',
+          DisconnectReason.participantRemoved => 'The teacher removed you from the class.',
+          DisconnectReason.clientInitiated => null,
+          _ => 'You were disconnected from the class.',
+        };
+        notifyListeners();
       })
       ..on<ParticipantDisconnectedEvent>((e) {
         raisedHands.remove(e.participant.identity);
@@ -128,19 +145,41 @@ class ClassSession extends ChangeNotifier {
       case 'rec':
         if (fromTeacher) recording = msg['on'] == true;
       case 'cmd':
-        if (fromTeacher) _onTeacherCommand('${msg['a']}');
+        if (fromTeacher) _onTeacherCommand('${msg['a']}', msg);
     }
     notifyListeners();
   }
 
-  Future<void> _onTeacherCommand(String action) async {
+  Future<void> _onTeacherCommand(String action, Map<String, dynamic> msg) async {
     switch (action) {
+      case 'allow-unmute':
+        studentsMayUnmute = msg['on'] == true;
+        canSpeak = studentsMayUnmute;
+        if (!canSpeak) {
+          await me?.setMicrophoneEnabled(false);
+          await me?.setCameraEnabled(false);
+        }
+        notice = studentsMayUnmute
+            ? 'The teacher allowed everyone to unmute. Use the mic button to talk.'
+            : 'The teacher turned off unmuting for students.';
       case 'mute-all':
+        await me?.setMicrophoneEnabled(false);
+        if (!studentsMayUnmute) canSpeak = false;
+        notice = 'The teacher muted everyone.';
+      case 'mute-mic':
+        await me?.setMicrophoneEnabled(false);
+        notice = 'The teacher turned your mic off.';
+      case 'stop-video':
+        await me?.setCameraEnabled(false);
+        notice = 'The teacher turned your camera off.';
       case 'stop-speak':
-        canSpeak = false;
+        canSpeak = studentsMayUnmute;
         await me?.setMicrophoneEnabled(false);
         await me?.setCameraEnabled(false);
-        notice = 'The teacher turned your mic off.';
+        notice = 'The teacher turned your mic and camera off.';
+      case 'ask-camera':
+        canSpeak = true;
+        cameraRequested = true;
       case 'invite':
         canSpeak = true;
         handUp = false;
@@ -192,6 +231,21 @@ class ClassSession extends ChangeNotifier {
   }
 
   Future<void> stopSpeaking(String identity) => _send({'t': 'cmd', 'a': 'stop-speak'}, to: [identity]);
+  Future<void> muteMic(String identity) => _send({'t': 'cmd', 'a': 'mute-mic'}, to: [identity]);
+  Future<void> stopVideo(String identity) => _send({'t': 'cmd', 'a': 'stop-video'}, to: [identity]);
+  Future<void> askCamera(String identity) => _send({'t': 'cmd', 'a': 'ask-camera'}, to: [identity]);
+
+  Future<void> setStudentsMayUnmute(bool on) async {
+    studentsMayUnmute = on;
+    notifyListeners();
+    await _send({'t': 'cmd', 'a': 'allow-unmute', 'on': on});
+  }
+
+  Future<void> acceptCameraRequest(bool yes) async {
+    cameraRequested = false;
+    if (yes) await me?.setCameraEnabled(true);
+    notifyListeners();
+  }
 
   Future<void> setRecording(bool on) async {
     recording = on;
@@ -218,7 +272,7 @@ class ClassSession extends ChangeNotifier {
 
   /// Windows: pass the chosen screen or window id. Android: no id needed.
   Future<void> startScreenShare({String? sourceId}) async {
-    if (defaultTargetPlatform == TargetPlatform.android) {
+    if (isAndroidApp) {
       // Android needs a foreground notification while the screen is captured.
       final ok = await FlutterBackground.initialize(
         androidConfig: const FlutterBackgroundAndroidConfig(
@@ -241,7 +295,7 @@ class ClassSession extends ChangeNotifier {
 
   Future<void> stopScreenShare() async {
     await me?.setScreenShareEnabled(false);
-    if (defaultTargetPlatform == TargetPlatform.android && FlutterBackground.isBackgroundExecutionEnabled) {
+    if (isAndroidApp && FlutterBackground.isBackgroundExecutionEnabled) {
       await FlutterBackground.disableBackgroundExecution();
     }
     notifyListeners();
