@@ -58,3 +58,35 @@ jobs:
         with:
           name: Kinora-Windows
           path: app/build/windows/x64/runner/Release/
+
+  release:
+    # Publishes the apps on the repository's Releases page with plain download buttons.
+    if: github.event_name != 'pull_request'
+    needs: [server-tests, android-apk, windows-app]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Kinora-Android-APK
+          path: apk
+      - uses: actions/download-artifact@v4
+        with:
+          name: Kinora-Windows
+          path: windows
+      - name: Package files
+        run: |
+          mv apk/app-release.apk Kinora.apk
+          (cd windows && zip -qr ../Kinora-Windows.zip .)
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.${{ github.run_number }}
+          name: Kinora 0.1.${{ github.run_number }}
+          make_latest: true
+          body: |
+            **Android:** download Kinora.apk and open it on your phone (allow installs from this source).
+            **Windows:** download Kinora-Windows.zip, unzip it, and run kinora.exe (click More info, then Run anyway, if Windows warns you).
+          files: |
+            Kinora.apk
+            Kinora-Windows.zip
