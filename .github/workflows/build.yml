@@ -92,10 +92,18 @@ jobs:
         with:
           name: Kinora-Windows
           path: windows
+      - uses: actions/checkout@v4
+        with:
+          path: src
+      - uses: actions/download-artifact@v4
+        with:
+          name: Kinora-Web
+          path: src/deploy/web
       - name: Package files
         run: |
           mv apk/app-release.apk Kinora.apk
           (cd windows && zip -qr ../Kinora-Windows.zip .)
+          (cd src && tar czf ../kinora-server.tar.gz --transform 's,^,kinora/,' server deploy .dockerignore)
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: v0.1.${{ github.run_number }}
@@ -107,3 +115,4 @@ jobs:
           files: |
             Kinora.apk
             Kinora-Windows.zip
+            kinora-server.tar.gz
