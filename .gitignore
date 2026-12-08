@@ -8,3 +8,4 @@ app/*.iml
 app/.idea/
 app/android/local.properties
 app/android/.gradle/
+deploy/web/
