@@ -1,0 +1,47 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createApp } from '../src/app.js';
+
+async function withServer(fn) {
+  const app = createApp({ apiKey: 'devkey', apiSecret: 'secretsecretsecretsecretsecret12', livekitUrl: 'wss://example' });
+  const srv = app.listen(0);
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  try { await fn(base); } finally { srv.close(); }
+}
+const post = (base, path, body) => fetch(base + path, {
+  method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+}).then(async r => ({ status: r.status, body: await r.json() }));
+const role = (jwt) => JSON.parse(JSON.parse(Buffer.from(jwt.split('.')[1], 'base64url')).metadata).role;
+
+test('teacher creates class, teacher and student join with correct roles', () => withServer(async (base) => {
+  const c = await post(base, '/classes', { title: 'Maths' });
+  assert.equal(c.status, 201);
+  assert.match(c.body.code, /^\d{9}$/);
+  const t = await post(base, '/join', { code: c.body.code, name: 'Ms A', teacherKey: c.body.teacherKey });
+  assert.equal(t.body.role, 'teacher');
+  assert.equal(role(t.body.token), 'teacher');
+  const s = await post(base, '/join', { code: c.body.code, name: 'Ali', teacherKey: 'wrong' });
+  assert.equal(s.body.role, 'student');
+  assert.equal(role(s.body.token), 'student');
+}));
+
+test('rejects unknown code and empty name', () => withServer(async (base) => {
+  assert.equal((await post(base, '/join', { code: '123', name: 'x' })).status, 404);
+  const c = await post(base, '/classes', {});
+  assert.equal((await post(base, '/join', { code: c.body.code, name: ' ' })).status, 400);
+}));
+
+test('teacher uploads a file, students download it, others cannot upload', () => withServer(async (base) => {
+  const c = (await post(base, '/classes', {})).body;
+  const up = (key, name, body) => fetch(`${base}/classes/${c.code}/files`, {
+    method: 'POST', headers: { 'X-Teacher-Key': key, 'X-File-Name': name, 'Content-Type': 'application/octet-stream' }, body,
+  });
+  assert.equal((await up('nope', 'a.pdf', 'x')).status, 403);
+  assert.equal((await up(c.teacherKey, 'virus.exe', 'x')).status, 400);
+  const r = await up(c.teacherKey, 'Lesson 1.pdf', '%PDF-hello');
+  assert.equal(r.status, 201);
+  const f = await r.json();
+  const d = await fetch(base + f.url);
+  assert.equal(d.headers.get('content-type'), 'application/pdf');
+  assert.equal(await d.text(), '%PDF-hello');
+}));

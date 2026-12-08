@@ -1,0 +1,36 @@
+# Runs everything on the free server: LiveKit (video), the Kinora class server,
+# and Caddy (free HTTPS certificates).
+services:
+  livekit:
+    image: livekit/livekit-server:latest
+    command: --config /etc/livekit.yaml
+    network_mode: host
+    restart: unless-stopped
+    volumes:
+      - ./livekit.rendered.yaml:/etc/livekit.yaml:ro
+  kinora-server:
+    build: ../server
+    restart: unless-stopped
+    environment:
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET}
+      LIVEKIT_URL: wss://${LIVEKIT_DOMAIN}
+      PORT: 3000
+      CLASSES_FILE: /data/classes.json
+      FILES_DIR: /data/files
+    volumes:
+      - kinora_data:/data
+    network_mode: host
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      LIVEKIT_DOMAIN: ${LIVEKIT_DOMAIN}
+      API_DOMAIN: ${API_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+volumes:
+  caddy_data:
+  kinora_data:

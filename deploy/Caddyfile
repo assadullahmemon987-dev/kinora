@@ -1,0 +1,6 @@
+{$LIVEKIT_DOMAIN} {
+	reverse_proxy localhost:7880
+}
+{$API_DOMAIN} {
+	reverse_proxy localhost:3000
+}

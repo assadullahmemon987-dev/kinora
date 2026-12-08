@@ -1,0 +1,21 @@
+# LiveKit server config for one Oracle Always Free Arm server (2 cores, 12 GB).
+port: 7880
+bind_addresses: ["0.0.0.0"]
+rtc:
+  tcp_port: 7881
+  port_range_start: 50000
+  port_range_end: 60000
+  use_external_ip: true
+turn:
+  # Built-in TURN lets students on strict school/office networks connect.
+  enabled: true
+  domain: ${TURN_DOMAIN}
+  udp_port: 3478
+room:
+  # One teacher + 100 students, with a little headroom.
+  max_participants: 110
+  empty_timeout: 300
+keys:
+  ${LIVEKIT_API_KEY}: ${LIVEKIT_API_SECRET}
+logging:
+  level: info

@@ -1,0 +1,10 @@
+node_modules/
+.env
+deploy/livekit.rendered.yaml
+app/build/
+app/.dart_tool/
+app/.flutter-plugins*
+app/*.iml
+app/.idea/
+app/android/local.properties
+app/android/.gradle/
