@@ -17,6 +17,7 @@ Live video classes for Windows and Android: up to 100 students, 2-hour classes, 
 - Share files (PDF, PowerPoint, Word, Excel, images; up to 25 MB, kept 7 days)
 - Share links (for example Google Drive files, folders and recordings)
 - Chat, raise hand, "let speak", mute all
+- Class materials library: PDFs, slides, Word files, images, voice notes and Google Drive links that students open any time with the class code (kept until the teacher deletes them)
 - Record button that shows a "Recording" badge; the teacher records locally (OBS, Game Bar or Android screen recorder)
 
 ## Getting the apps
