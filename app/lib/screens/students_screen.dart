@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../services/api.dart';
 import '../theme.dart';
+import '../widgets/invite.dart';
 
 /// Teacher: manage the class's student accounts and see attendance.
 class StudentsScreen extends StatefulWidget {
@@ -54,11 +55,13 @@ class _StudentsScreenState extends State<StudentsScreen> {
 
   void _snack(String m) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
 
-  String _loginText(Student s) =>
-      'Kinora login for ${s.name}\nClass: ${c.title}\nClass code: ${c.code}\nStudent ID: ${s.id}\nPassword: ${s.password}';
+  String _loginText(Student s, String link) =>
+      'Kinora login for ${s.name}\nClass: ${c.title}\nJoin link: $link\nClass code: ${c.code}\nStudent ID: ${s.id}\nPassword: ${s.password}';
 
   Future<void> _showLogins(List<Student> list) async {
-    final all = list.map(_loginText).join('\n\n');
+    final link = await inviteLink(c.code);
+    if (!mounted) return;
+    final all = list.map((s) => _loginText(s, link)).join('\n\n');
     await showDialog(
       context: context,
       builder: (ctx) => AlertDialog(

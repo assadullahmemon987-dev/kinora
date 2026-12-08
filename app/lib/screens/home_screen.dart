@@ -4,6 +4,7 @@ import '../theme.dart';
 import 'classroom_screen.dart';
 import 'library_screen.dart';
 import 'students_screen.dart';
+import '../widgets/invite.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -24,11 +25,15 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     SavedClass.load().then((c) => setState(() => _myClasses = c));
+    // Opened from an invite link (web): ?class=123456789 fills in the code.
+    final linkCode = Uri.base.queryParameters['class']?.replaceAll(RegExp(r'\D'), '') ?? '';
     StudentLogin.load().then((l) {
-      if (l == null) return;
-      _code.text = l.code;
-      _studentId.text = l.id;
-      _password.text = l.password;
+      if (l != null && (linkCode.isEmpty || linkCode == l.code)) {
+        _code.text = l.code;
+        _studentId.text = l.id;
+        _password.text = l.password;
+      }
+      if (linkCode.length == 9) _code.text = linkCode;
     });
   }
 
@@ -184,6 +189,11 @@ class _HomeScreenState extends State<HomeScreen> {
                         style: FilledButton.styleFrom(backgroundColor: KinoraColors.coral),
                         icon: const Icon(Icons.play_arrow),
                         label: const Text('Start class'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () => showInviteDialog(context, c.title, c.code),
+                        icon: const Icon(Icons.share),
+                        label: const Text('Invite link'),
                       ),
                       OutlinedButton.icon(
                         onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => StudentsScreen(cls: c))),

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_background/flutter_background.dart';
 import 'package:livekit_client/livekit_client.dart';
 import 'api.dart';
+import 'board.dart';
 import '../platform.dart';
 
 /// One chat line in the class.
@@ -48,6 +49,18 @@ class ClassSession extends ChangeNotifier {
   String? endedReason;
 
   bool get isTeacher => info.isTeacher;
+
+  /// Whiteboard and annotations (teacher draws, everyone sees).
+  late final BoardModel board = BoardModel(
+    canDraw: info.isTeacher,
+    send: (msg, {reliable = true, to}) => _send(msg, to: to, reliable: reliable),
+  );
+
+  /// Student may share their screen and files (teacher decides).
+  bool canShare = false;
+  /// Teacher setting: every student may share.
+  bool studentsMayShare = false;
+  final Set<String> allowedSharers = {};
   LocalParticipant? get me => room.localParticipant;
 
   bool isTeacherParticipant(Participant p) {
@@ -79,6 +92,8 @@ class ClassSession extends ChangeNotifier {
         final to = [e.participant.identity];
         if (recording) _send({'t': 'rec', 'on': true}, to: to);
         if (studentsMayUnmute) _send({'t': 'cmd', 'a': 'allow-unmute', 'on': true}, to: to);
+        if (studentsMayShare) _send({'t': 'cmd', 'a': 'allow-share', 'on': true}, to: to);
+        board.syncTo(e.participant.identity);
         for (final f in files) {
           _send({'t': 'file', ...f.toJson()}, to: to);
         }
@@ -121,6 +136,7 @@ class ClassSession extends ChangeNotifier {
   }
 
   Future<void> leave() async {
+    board.dispose();
     await _listener?.dispose();
     room.removeListener(notifyListeners);
     await room.disconnect();
@@ -129,8 +145,12 @@ class ClassSession extends ChangeNotifier {
 
   // ----- data messages -----
 
-  Future<void> _send(Map<String, dynamic> msg, {List<String>? to}) async {
-    await me?.publishData(utf8.encode(jsonEncode(msg)), reliable: true, topic: _topic, destinationIdentities: to);
+  Future<void> _send(Map<String, dynamic> msg, {List<String>? to, bool reliable = true}) async {
+    try {
+      await me?.publishData(utf8.encode(jsonEncode(msg)), reliable: reliable, topic: _topic, destinationIdentities: to);
+    } catch (_) {
+      // A lost drawing point or laser update is not worth stopping the class for.
+    }
   }
 
   void _onData(DataReceivedEvent e) {
@@ -143,6 +163,7 @@ class ClassSession extends ChangeNotifier {
     }
     final sender = e.participant;
     final fromTeacher = sender != null && isTeacherParticipant(sender);
+    if (fromTeacher && board.handle(msg)) return;
     switch (msg['t']) {
       case 'chat':
         chat.add(ChatLine(sender?.name ?? 'Someone', '${msg['text']}', false));
@@ -151,10 +172,10 @@ class ClassSession extends ChangeNotifier {
           msg['up'] == true ? raisedHands.add(sender.identity) : raisedHands.remove(sender.identity);
         }
       case 'file':
-        if (fromTeacher && msg['url'] is String && (msg['url'] as String).startsWith('https://')) {
+        if (sender != null && msg['url'] is String && (msg['url'] as String).startsWith('https://')) {
           final f = SharedFile.fromJson(msg);
           if (!files.any((x) => x.url == f.url)) files.insert(0, f);
-          notice = 'The teacher shared ${f.name}';
+          notice = '${fromTeacher ? 'The teacher' : sender.name} shared ${f.name}';
         }
       case 'rec':
         if (fromTeacher) recording = msg['on'] == true;
@@ -191,6 +212,15 @@ class ClassSession extends ChangeNotifier {
         await me?.setMicrophoneEnabled(false);
         await me?.setCameraEnabled(false);
         notice = 'The teacher turned your mic and camera off.';
+      case 'allow-share':
+        canShare = msg['on'] == true;
+        if (!canShare && isSharingScreen) await stopScreenShare();
+        notice = canShare
+            ? 'The teacher allowed you to share your screen and files.'
+            : 'Sharing was turned off by the teacher.';
+      case 'stop-share':
+        if (isSharingScreen) await stopScreenShare();
+        notice = 'The teacher stopped your screen share.';
       case 'ask-camera':
         canSpeak = true;
         cameraRequested = true;
@@ -260,6 +290,24 @@ class ClassSession extends ChangeNotifier {
   Future<void> muteMic(String identity) => _send({'t': 'cmd', 'a': 'mute-mic'}, to: [identity]);
   Future<void> stopVideo(String identity) => _send({'t': 'cmd', 'a': 'stop-video'}, to: [identity]);
   Future<void> askCamera(String identity) => _send({'t': 'cmd', 'a': 'ask-camera'}, to: [identity]);
+
+  Future<void> setStudentsMayShare(bool on) async {
+    studentsMayShare = on;
+    if (!on) allowedSharers.clear();
+    notifyListeners();
+    await _send({'t': 'cmd', 'a': 'allow-share', 'on': on});
+  }
+
+  Future<void> setStudentShare(String identity, bool on) async {
+    on ? allowedSharers.add(identity) : allowedSharers.remove(identity);
+    notifyListeners();
+    await _send({'t': 'cmd', 'a': 'allow-share', 'on': on}, to: [identity]);
+  }
+
+  Future<void> stopStudentShare(String identity) => _send({'t': 'cmd', 'a': 'stop-share'}, to: [identity]);
+
+  bool isScreenSharing(Participant p) =>
+      p.videoTrackPublications.any((pub) => pub.source == TrackSource.screenShareVideo && !pub.muted);
 
   Future<void> setStudentsMayUnmute(bool on) async {
     studentsMayUnmute = on;

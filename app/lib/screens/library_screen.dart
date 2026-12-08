@@ -7,6 +7,7 @@ import 'package:record/record.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../services/api.dart';
 import '../theme.dart';
+import '../widgets/image_viewer.dart';
 import '../platform.dart';
 
 /// Permanent class materials: files, Google Drive links and voice notes.
@@ -221,7 +222,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
                           if (i.size > 0) '${(i.size / 1024 / 1024).toStringAsFixed(1)} MB',
                           if (i.kind == 'link') 'Link',
                         ].join(' · ')),
-                        onTap: () => launchUrl(Uri.parse(i.url), mode: LaunchMode.externalApplication),
+                        onTap: () => i.kind == 'image'
+                            ? Navigator.of(context)
+                                .push(MaterialPageRoute(builder: (_) => ImageViewer(url: i.url, title: i.title)))
+                            : launchUrl(Uri.parse(i.url), mode: LaunchMode.externalApplication),
                         trailing: !_isTeacher
                             ? const Icon(Icons.open_in_new)
                             : IconButton(

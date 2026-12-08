@@ -7,6 +7,9 @@ import 'package:url_launcher/url_launcher.dart';
 import '../services/api.dart';
 import '../services/class_session.dart';
 import '../theme.dart';
+import '../widgets/board_view.dart';
+import '../widgets/image_viewer.dart';
+import '../widgets/invite.dart';
 import '../platform.dart';
 
 class ClassroomScreen extends StatefulWidget {
@@ -22,6 +25,26 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
   late final ClassSession s = ClassSession(widget.info);
   final _chatInput = TextEditingController();
   _Panel _panel = _Panel.chat;
+  final _zoom = TransformationController();
+
+  void _zoomBy(double f) {
+    final m = _zoom.value.clone();
+    final scale = (m.getMaxScaleOnAxis() * f).clamp(1.0, 5.0);
+    if (scale <= 1.0) {
+      _zoom.value = Matrix4.identity();
+      return;
+    }
+    final size = context.size ?? const Size(800, 450);
+    final c = Offset(size.width / 2, size.height / 2);
+    // Zoom around the centre of the view.
+    final cur = m.getMaxScaleOnAxis();
+    final k = scale / cur;
+    m
+      ..translateByDouble(c.dx, c.dy, 0, 1)
+      ..scaleByDouble(k, k, 1, 1)
+      ..translateByDouble(-c.dx, -c.dy, 0, 1);
+    _zoom.value = m;
+  }
   bool _connecting = true;
   String? _error;
 
@@ -93,6 +116,7 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
 
   @override
   void dispose() {
+    _zoom.dispose();
     s.removeListener(_onChange);
     s.leave();
     super.dispose();
@@ -217,6 +241,12 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
                 Text('Recording', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
               ]),
             ),
+          if (widget.info.isTeacher)
+            IconButton(
+              tooltip: 'Invite link',
+              icon: const Icon(Icons.share),
+              onPressed: () => showInviteDialog(context, widget.info.title, widget.info.code),
+            ),
           Center(
             child: Padding(
               padding: const EdgeInsets.only(right: 16),
@@ -256,6 +286,16 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
       }
     }
     final speakers = s.students.where((p) => p.isMicrophoneEnabled() || p.isCameraEnabled()).toList();
+    // A student's shared screen shows when the teacher is not sharing.
+    if (screen == null) {
+      for (final p in s.students) {
+        for (final pub in p.videoTrackPublications) {
+          if (pub.source == TrackSource.screenShareVideo && !pub.muted && pub.track is VideoTrack) {
+            screen = pub.track as VideoTrack;
+          }
+        }
+      }
+    }
     final main = screen ?? camera;
     final studentCams = <MapEntry<String, VideoTrack>>[
       for (final p in s.students)
@@ -263,14 +303,46 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
           if (pub.source == TrackSource.camera && !pub.muted && pub.track is VideoTrack) MapEntry(p.name, pub.track as VideoTrack),
     ];
     return Stack(children: [
+      // Zoom: pinch, Ctrl + mouse wheel, or the + / - buttons. Zoom is only on this device.
       Positioned.fill(
-        child: main != null
-            ? VideoTrackRenderer(main, fit: VideoViewFit.contain)
-            : Center(
-                child: Text(t == null ? 'Waiting for the teacher to join...' : 'The teacher\'s camera is off',
-                    style: const TextStyle(color: Colors.white70, fontSize: 18)),
-              ),
+        child: ListenableBuilder(
+          listenable: s.board,
+          builder: (context, _) => InteractiveViewer(
+            transformationController: _zoom,
+            minScale: 1,
+            maxScale: 5,
+            panEnabled: !(s.board.canDraw && s.board.annotating),
+            child: BoardView(
+              board: s.board,
+              background: main != null
+                  ? VideoTrackRenderer(main, fit: VideoViewFit.contain)
+                  : Center(
+                      child: Text(t == null ? 'Waiting for the teacher to join...' : 'The teacher\'s camera is off',
+                          style: const TextStyle(color: Colors.white70, fontSize: 18)),
+                    ),
+            ),
+          ),
+        ),
       ),
+      Positioned(
+        right: 12,
+        top: 12,
+        child: Material(
+          color: Colors.black54,
+          borderRadius: BorderRadius.circular(12),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            IconButton(tooltip: 'Zoom in', color: Colors.white, icon: const Icon(Icons.zoom_in), onPressed: () => _zoomBy(1.25)),
+            IconButton(tooltip: 'Zoom out', color: Colors.white, icon: const Icon(Icons.zoom_out), onPressed: () => _zoomBy(0.8)),
+            IconButton(
+                tooltip: 'Fit to screen',
+                color: Colors.white,
+                icon: const Icon(Icons.fit_screen),
+                onPressed: () => _zoom.value = Matrix4.identity()),
+          ]),
+        ),
+      ),
+      if (s.board.canDraw && s.board.annotating)
+        Positioned(top: 8, left: 0, right: 70, child: Center(child: BoardToolbar(board: s.board))),
       if (screen != null && camera != null)
         Positioned(right: 12, bottom: 12, width: 220, height: 124, child: _tile(camera, t?.name ?? 'Teacher')),
       if (studentCams.isNotEmpty)
@@ -287,7 +359,7 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
       if (speakers.isNotEmpty)
         Positioned(
           left: 12,
-          top: 12,
+          top: s.board.annotating ? 64 : 12,
           child: Wrap(spacing: 8, children: [
             for (final p in speakers.take(4)) Chip(avatar: const Icon(Icons.mic, size: 16), label: Text(p.name)),
           ]),
@@ -319,6 +391,20 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
           s.canSpeak ? s.toggleCamera : () => _snack('Raise your hand and the teacher can let you turn on your camera.'),
           active: camOn, disabled: !s.canSpeak),
       if (!s.isTeacher) _btn(Icons.back_hand, s.handUp ? 'Lower hand' : 'Raise hand', s.toggleHand, active: s.handUp),
+      if (!s.isTeacher && s.canShare) ...[
+        if (canShareScreen)
+          _btn(Icons.present_to_all, s.isSharingScreen ? 'Stop share' : 'Share screen', _toggleScreenShare,
+              active: s.isSharingScreen),
+        _btn(Icons.attach_file, 'Share file', _shareFile),
+      ],
+      if (s.isTeacher) ...[
+        _btn(Icons.draw, s.board.annotating ? 'Hide pens' : 'Draw', s.board.toggleAnnotating, active: s.board.annotating),
+        _btn(Icons.developer_board, s.board.whiteboard ? 'Close board' : 'Whiteboard',
+            () => s.board.setWhiteboard(!s.board.whiteboard), active: s.board.whiteboard),
+        _btn(s.studentsMayShare ? Icons.screen_share : Icons.stop_screen_share,
+            s.studentsMayShare ? 'Student share: on' : 'Student share: off', () => s.setStudentsMayShare(!s.studentsMayShare),
+            active: s.studentsMayShare),
+      ],
       if (s.isTeacher) ...[
         if (canShareScreen)
           _btn(Icons.present_to_all, s.isSharingScreen ? 'Stop share' : 'Share screen', _toggleScreenShare,
@@ -466,7 +552,9 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
           title: Text(f.name),
           subtitle: Text(f.size == 0 ? 'Link' : '${(f.size / 1024 / 1024).toStringAsFixed(1)} MB'),
           trailing: Icon(f.size == 0 ? Icons.open_in_new : Icons.download),
-          onTap: () => launchUrl(Uri.parse(f.url), mode: LaunchMode.externalApplication),
+          onTap: () => isImageName(f.name)
+              ? Navigator.of(context).push(MaterialPageRoute(builder: (_) => ImageViewer(url: f.url, title: f.name)))
+              : launchUrl(Uri.parse(f.url), mode: LaunchMode.externalApplication),
         ),
     ]);
   }
@@ -510,6 +598,21 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
                     tooltip: p.isMicrophoneEnabled() ? 'Mute mic' : 'Let speak (turns mic on)',
                     icon: Icon(p.isMicrophoneEnabled() ? Icons.mic_off : Icons.mic),
                     onPressed: () => p.isMicrophoneEnabled() ? s.muteMic(p.identity) : s.invite(p.identity),
+                  ),
+                  IconButton(
+                    tooltip: s.isScreenSharing(p)
+                        ? 'Stop their screen share'
+                        : (s.studentsMayShare || s.allowedSharers.contains(p.identity))
+                            ? 'Stop allowing to share'
+                            : 'Allow to share screen and files',
+                    icon: Icon(s.isScreenSharing(p)
+                        ? Icons.cancel_presentation
+                        : (s.studentsMayShare || s.allowedSharers.contains(p.identity))
+                            ? Icons.screen_share
+                            : Icons.stop_screen_share),
+                    onPressed: () => s.isScreenSharing(p)
+                        ? s.stopStudentShare(p.identity)
+                        : s.setStudentShare(p.identity, !(s.studentsMayShare || s.allowedSharers.contains(p.identity))),
                   ),
                   IconButton(
                     tooltip: p.isCameraEnabled() ? 'Turn camera off' : 'Ask to turn camera on',

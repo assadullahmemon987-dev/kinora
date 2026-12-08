@@ -51,6 +51,8 @@ class KinoraApi {
             headers: {
               'Content-Type': 'application/octet-stream',
               'X-Teacher-Key': info.teacherKey ?? '',
+              if (info.studentId != null) 'X-Student-Id': info.studentId!,
+              if (info.password != null) 'X-Password': info.password!,
               'X-File-Name': Uri.encodeComponent(name),
             },
             body: bytes)
@@ -155,6 +157,8 @@ class KinoraApi {
     });
     return JoinInfo(
       teacherKey: teacherKey,
+      studentId: studentId?.trim(),
+      password: password?.trim(),
       url: data['url'],
       token: data['token'],
       title: data['title'],
@@ -172,10 +176,11 @@ class KinoraException implements Exception {
 }
 
 class JoinInfo {
-  JoinInfo({this.teacherKey, required this.url, required this.token, required this.title, required this.code, required this.isTeacher});
+  JoinInfo({this.teacherKey, this.studentId, this.password, required this.url, required this.token, required this.title, required this.code, required this.isTeacher});
   final String url, token, title, code;
   final bool isTeacher;
   final String? teacherKey;
+  final String? studentId, password;
 }
 
 /// A class this device's teacher created, kept so the same code is reused every session.

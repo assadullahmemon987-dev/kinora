@@ -64,6 +64,14 @@ test('rejects unknown code', () => withServer(async (base) => {
   assert.equal((await post(base, '/join', { code: '123', name: 'x' })).status, 404);
 }));
 
+test('a listed student can share a file in class; strangers cannot', () => withServer(async (base) => {
+  const c = (await post(base, '/classes', {})).body;
+  const st = (await fetch(`${base}/classes/${c.code}/students`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Teacher-Key': c.teacherKey }, body: JSON.stringify({ names: ['Ali'] }) }).then((r) => r.json())).students[0];
+  const up = (h) => fetch(`${base}/classes/${c.code}/files`, { method: 'POST', headers: { 'X-File-Name': 'hw.pdf', 'Content-Type': 'application/octet-stream', ...h }, body: '%PDF' });
+  assert.equal((await up({ 'X-Student-Id': st.id, 'X-Password': st.password })).status, 201);
+  assert.equal((await up({ 'X-Student-Id': st.id, 'X-Password': 'nope' })).status, 403);
+}));
+
 test('teacher uploads a file, students download it, others cannot upload', () => withServer(async (base) => {
   const c = (await post(base, '/classes', {})).body;
   const up = (key, name, body) => fetch(`${base}/classes/${c.code}/files`, {

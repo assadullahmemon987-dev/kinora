@@ -146,9 +146,10 @@ export function createApp({ apiKey, apiSecret, livekitUrl, store = new ClassStor
   // Teacher uploads a file (PPT, PDF, Word, image) for a class. Raw bytes in the body.
   app.post('/classes/:code/files', express.raw({ type: '*/*', limit: MAX_FILE_BYTES }), async (req, res) => {
     const cls = store.get(req.params.code);
-    if (!cls || req.get('X-Teacher-Key') !== cls.teacherKey) {
-      return res.status(403).json({ error: 'Only the teacher can share files.' });
-    }
+    // The teacher, or a listed student the teacher allowed to share (allowed in the app).
+    const ok = cls && (req.get('X-Teacher-Key') === cls.teacherKey
+      || !checkLogin(cls, req.get('X-Student-Id'), req.get('X-Password')).error);
+    if (!ok) return res.status(403).json({ error: 'You are not allowed to share files in this class.' });
     try {
       const f = await files.save(cls.code, decodeURIComponent(req.get('X-File-Name') || 'file'), req.body);
       res.status(201).json(f);
