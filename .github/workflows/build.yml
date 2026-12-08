@@ -104,15 +104,20 @@ jobs:
           mv apk/app-release.apk Kinora.apk
           (cd windows && zip -qr ../Kinora-Windows.zip .)
           (cd src && tar czf ../kinora-server.tar.gz --transform 's,^,kinora/,' server deploy .dockerignore)
+          mkdir Kinora && cp Kinora.apk Kinora-Windows.zip src/release/READ-ME-FIRST.txt Kinora/
+          zip -qr Kinora-Apps.zip Kinora
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: v0.1.${{ github.run_number }}
           name: Kinora 0.1.${{ github.run_number }}
           make_latest: true
           body: |
+            **Everything in one file:** download Kinora-Apps.zip (Windows app + Android app + instructions).
+            **Website:** https://mehranphysics.duckdns.org
             **Android:** download Kinora.apk and open it on your phone (allow installs from this source).
             **Windows:** download Kinora-Windows.zip, unzip it, and run kinora.exe (click More info, then Run anyway, if Windows warns you).
           files: |
+            Kinora-Apps.zip
             Kinora.apk
             Kinora-Windows.zip
             kinora-server.tar.gz

@@ -1,0 +1,21 @@
+KINORA - online classes
+=======================
+
+WEBSITE (open in any browser, nothing to install):
+    https://mehranphysics.duckdns.org
+
+SERVER ADDRESS (already built into the apps):
+    https://mehranphysics.duckdns.org
+    If an app ever asks, tap the gear icon (Settings) and enter the address above.
+
+WINDOWS (PC / laptop):
+    1. Unzip "Kinora-Windows.zip" (right-click > Extract All).
+    2. Open the new folder and double-click "kinora.exe".
+    3. If Windows shows a blue warning, click "More info", then "Run anyway".
+
+ANDROID (phone / tablet):
+    1. Copy "Kinora.apk" to the phone (or download it on the phone).
+    2. Tap it and choose Install. If asked, allow installs from this source.
+
+Teachers: create a class, add students (each gets an ID and password),
+then share the class code with your students.
