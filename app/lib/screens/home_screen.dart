@@ -85,7 +85,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _settings() async {
     final current = await KinoraApi.serverUrl();
     final url = await _ask('Server address', 'https://api.your-school.duckdns.org',
-        initial: current == KinoraApi.defaultServer ? '' : current);
+        initial: current);
     if (url != null && url.trim().isNotEmpty) await KinoraApi.setServerUrl(url);
   }
 

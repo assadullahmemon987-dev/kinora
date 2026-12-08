@@ -100,8 +100,22 @@ class ClassSession extends ChangeNotifier {
     await room.connect(info.url, info.token);
     if (isTeacher) {
       canSpeak = true;
-      await me?.setMicrophoneEnabled(true);
-      await me?.setCameraEnabled(true);
+      // A missing or busy mic/camera must not stop the class from starting.
+      final problems = <String>[];
+      try {
+        await me?.setMicrophoneEnabled(true);
+      } catch (_) {
+        problems.add('microphone');
+      }
+      try {
+        await me?.setCameraEnabled(true);
+      } catch (_) {
+        problems.add('camera');
+      }
+      if (problems.isNotEmpty) {
+        notice = 'No ${problems.join(' or ')} found (or permission was denied). '
+            'The class has started; you can still share your screen and chat.';
+      }
     }
     notifyListeners();
   }
@@ -183,8 +197,12 @@ class ClassSession extends ChangeNotifier {
       case 'invite':
         canSpeak = true;
         handUp = false;
-        await me?.setMicrophoneEnabled(true);
-        notice = 'The teacher invited you to speak. Your mic is on.';
+        try {
+          await me?.setMicrophoneEnabled(true);
+          notice = 'The teacher invited you to speak. Your mic is on.';
+        } catch (_) {
+          notice = 'The teacher invited you to speak, but no microphone was found.';
+        }
     }
     notifyListeners();
   }
@@ -207,13 +225,21 @@ class ClassSession extends ChangeNotifier {
 
   Future<void> toggleMic() async {
     if (!canSpeak) return;
-    await me?.setMicrophoneEnabled(!(me?.isMicrophoneEnabled() ?? false));
+    try {
+      await me?.setMicrophoneEnabled(!(me?.isMicrophoneEnabled() ?? false));
+    } catch (_) {
+      notice = 'No microphone found, or permission was denied.';
+    }
     notifyListeners();
   }
 
   Future<void> toggleCamera() async {
     if (!canSpeak) return;
-    await me?.setCameraEnabled(!(me?.isCameraEnabled() ?? false));
+    try {
+      await me?.setCameraEnabled(!(me?.isCameraEnabled() ?? false));
+    } catch (_) {
+      notice = 'No camera found, or permission was denied.';
+    }
     notifyListeners();
   }
 
@@ -243,7 +269,13 @@ class ClassSession extends ChangeNotifier {
 
   Future<void> acceptCameraRequest(bool yes) async {
     cameraRequested = false;
-    if (yes) await me?.setCameraEnabled(true);
+    if (yes) {
+      try {
+        await me?.setCameraEnabled(true);
+      } catch (_) {
+        notice = 'No camera found, or permission was denied.';
+      }
+    }
     notifyListeners();
   }
 

@@ -39,7 +39,7 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
     try {
       await s.connect();
     } catch (e) {
-      _error = 'Could not connect to the class. Check your internet and try again.';
+      _error = 'Could not connect to the class video server. Check your internet and try again.\n\n($e)';
     }
     if (mounted) setState(() => _connecting = false);
   }

@@ -31,7 +31,7 @@ if ! command -v docker >/dev/null; then
 fi
 
 echo "==> Opening ports in the server firewall"
-for p in 80/tcp 443/tcp 7881/tcp 3478/udp 50000:60000/udp; do
+for p in 80/tcp 443/tcp 7881/tcp 3478/udp 30000:40000/udp 50000:60000/udp; do
   sudo iptables -C INPUT -p "${p#*/}" --dport "${p%/*}" -j ACCEPT 2>/dev/null \
     || sudo iptables -I INPUT 5 -p "${p#*/}" --dport "${p%/*}" -j ACCEPT 2>/dev/null \
     || sudo iptables -I INPUT -p "${p#*/}" --dport "${p%/*}" -j ACCEPT

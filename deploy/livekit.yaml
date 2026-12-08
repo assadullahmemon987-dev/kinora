@@ -11,6 +11,9 @@ turn:
   enabled: true
   domain: ${TURN_DOMAIN}
   udp_port: 3478
+  # Ports the TURN relay uses for students behind strict networks.
+  relay_range_start: 30000
+  relay_range_end: 40000
 room:
   # One teacher + 100 students, with a little headroom.
   max_participants: 110
