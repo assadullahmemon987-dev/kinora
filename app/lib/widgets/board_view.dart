@@ -3,7 +3,8 @@ import 'package:flutter/material.dart';
 import '../services/board.dart';
 import '../theme.dart';
 
-/// The drawing layer: shows strokes and the laser dot; the teacher can draw on it.
+/// The drawing layer: shows strokes and the laser dot. The teacher, and
+/// students the teacher allows, can draw on it.
 /// [background] is the shared screen or teacher video; in whiteboard mode a white
 /// page is shown instead. Everything is kept at 16:9 so drawings line up on every device.
 class BoardView extends StatelessWidget {
@@ -19,7 +20,7 @@ class BoardView extends StatelessWidget {
         child: LayoutBuilder(builder: (context, c) {
           final size = Size(c.maxWidth, c.maxHeight);
           Offset rel(Offset p) => Offset((p.dx / size.width).clamp(0, 1), (p.dy / size.height).clamp(0, 1));
-          final drawing = board.canDraw && board.annotating;
+          final drawing = board.drawing;
           return ListenableBuilder(
             listenable: board,
             builder: (context, _) => Stack(fit: StackFit.expand, children: [
@@ -86,7 +87,8 @@ class _BoardPainter extends CustomPainter {
   bool shouldRepaint(covariant _BoardPainter old) => true;
 }
 
-/// Teacher's drawing toolbar.
+/// Drawing toolbar. Students get the pens, eraser and undo; the laser, clear
+/// and switching the board are the teacher's.
 class BoardToolbar extends StatelessWidget {
   const BoardToolbar({super.key, required this.board});
   final BoardModel board;
@@ -116,8 +118,8 @@ class BoardToolbar extends StatelessWidget {
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 tool(BoardTool.pen, Icons.edit, 'Pen'),
                 tool(BoardTool.highlighter, Icons.highlight, 'Highlighter'),
-                tool(BoardTool.eraser, Icons.auto_fix_normal, 'Eraser (touch a line to remove it)'),
-                tool(BoardTool.laser, Icons.my_location, 'Laser pointer'),
+                tool(BoardTool.eraser, Icons.auto_fix_normal, board.isTeacher ? 'Eraser (touch a line to remove it)' : 'Eraser (removes your own lines)'),
+                if (board.isTeacher) tool(BoardTool.laser, Icons.my_location, 'Laser pointer'),
                 const SizedBox(width: 6),
                 if (board.tool == BoardTool.pen || board.tool == BoardTool.highlighter)
                   for (final c in colors)
@@ -147,8 +149,8 @@ class BoardToolbar extends StatelessWidget {
                   ),
                 const SizedBox(width: 6),
                 IconButton(tooltip: 'Undo', color: Colors.white, icon: const Icon(Icons.undo), onPressed: board.undo),
-                IconButton(tooltip: 'Clear all', color: Colors.white, icon: const Icon(Icons.delete_sweep), onPressed: board.clear),
-                IconButton(
+                if (board.isTeacher) IconButton(tooltip: 'Clear all', color: Colors.white, icon: const Icon(Icons.delete_sweep), onPressed: board.clear),
+                if (board.isTeacher) IconButton(
                   tooltip: board.whiteboard ? 'Back to screen' : 'Whiteboard',
                   color: Colors.white,
                   icon: Icon(board.whiteboard ? Icons.desktop_windows : Icons.developer_board),

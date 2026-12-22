@@ -79,11 +79,22 @@ class ClassSession extends ChangeNotifier {
   bool mediaPaused = false;
   bool _micBefore = false, _cameraBefore = false;
 
-  /// Whiteboard and annotations (teacher draws, everyone sees).
+  /// Whiteboard and annotations (everyone sees; the teacher decides which students draw).
   late final BoardModel board = BoardModel(
-    canDraw: info.isTeacher,
+    isTeacher: info.isTeacher,
+    myId: () => me?.identity,
     send: (msg, {reliable = true, to}) => _send(msg, to: to, reliable: reliable),
   );
+
+  /// Redraws the buttons when the board opens or closes or permissions change,
+  /// but not for every point drawn.
+  Object? _boardMode;
+  void _onBoard() {
+    final mode = (board.whiteboard, board.annotating, board.canDraw, board.allMayDraw, board.drawExceptions.join(','));
+    if (mode == _boardMode) return;
+    _boardMode = mode;
+    notifyListeners();
+  }
 
   /// Student may share their screen and files (teacher decides).
   bool canShare = false;
@@ -125,6 +136,7 @@ class ClassSession extends ChangeNotifier {
       room.remoteParticipants.values.where((p) => !isTeacherParticipant(p)).toList();
 
   Future<void> connect() async {
+    board.addListener(_onBoard);
     _listener = room.createListener();
     _listener!
       ..on<DataReceivedEvent>(_onData)
@@ -172,6 +184,7 @@ class ClassSession extends ChangeNotifier {
       }
     } else if (isTeacher) {
       canSpeak = true;
+      await board.announce();
       // A missing or busy mic/camera must not stop the class from starting.
       final problems = <String>[];
       try {
@@ -361,7 +374,20 @@ class ClassSession extends ChangeNotifier {
     final sender = e.participant;
     final fromTeacher = sender != null && isTeacherParticipant(sender);
     final fromStaff = sender != null && isStaffParticipant(sender);
-    if (fromTeacher && board.handle(msg)) return;
+    if (fromTeacher) {
+      final could = board.canDraw;
+      if (board.handle(msg)) {
+        if (could != board.canDraw) {
+          notice = board.canDraw
+              ? 'The teacher allowed you to draw. Tap Whiteboard to start.'
+              : 'The teacher turned off drawing for you.';
+          notifyListeners();
+        }
+        return;
+      }
+    } else if (sender != null && board.handleStudent(msg, sender.identity)) {
+      return;
+    }
     if (sender != null) {
       try {
         if (tools.handle(msg, sender: sender.identity, name: sender.name, fromStaff: fromStaff)) return;
