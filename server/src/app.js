@@ -3,19 +3,37 @@ import { AccessToken, RoomServiceClient } from 'livekit-server-sdk';
 import { ClassStore } from './classes.js';
 import { FileStore, MAX_FILE_BYTES } from './files.js';
 import { addStudent, resetPassword, findStudent, checkLogin, publicStudent, logAttendance, attendanceForDay } from './students.js';
+import { LiveState, MAX_BREAKOUTS, breakoutRoom } from './live.js';
 
 export const MAX_STUDENTS = 100;
 
-export function createApp({ apiKey, apiSecret, livekitUrl, store = new ClassStore(), files = new FileStore() }) {
+export function createApp({ apiKey, apiSecret, livekitUrl, store = new ClassStore(), files = new FileStore(), live = new LiveState(), rooms = new RoomServiceClient(livekitUrl.replace(/^ws/, 'http'), apiKey, apiSecret) }) {
   const app = express();
-  const rooms = new RoomServiceClient(livekitUrl.replace(/^ws/, 'http'), apiKey, apiSecret);
   // Removes a student from a live class (e.g. when blocked). Ignores "not in room".
-  const kick = (code, studentId) => rooms.removeParticipant(code, `s-${studentId}`).catch(() => {});
+  const kick = async (code, studentId) => {
+    const l = live.get(code);
+    l.admitted.delete(studentId);
+    live.deny(code, studentId);
+    const names = [code];
+    for (let n = 1; n <= (l.breakout?.rooms ?? 0); n++) names.push(breakoutRoom(code, n));
+    await Promise.all(names.map((r) => rooms.removeParticipant(r, `s-${studentId}`).catch(() => {})));
+  };
+  const closeBreakouts = async (code) => {
+    const b = live.get(code).breakout;
+    live.get(code).breakout = null;
+    for (let n = 1; n <= (b?.rooms ?? 0); n++) await rooms.deleteRoom(breakoutRoom(code, n)).catch(() => {});
+  };
+  const roleOf = (s) => (s.coTeacher ? 'coteacher' : 'student');
+  const makeToken = ({ identity, name, role, room }) => {
+    const at = new AccessToken(apiKey, apiSecret, { identity, name, ttl: '4h', metadata: JSON.stringify({ role }) });
+    at.addGrant({ room, roomJoin: true, canSubscribe: true, canPublishData: true, canPublish: true, roomAdmin: role === 'teacher' });
+    return at.toJwt();
+  };
   app.use(express.json({ limit: '10kb' }));
   app.use((req, res, next) => {
     res.set('Access-Control-Allow-Origin', '*');
     res.set('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
-    res.set('Access-Control-Allow-Headers', 'Content-Type, X-Teacher-Key, X-File-Name, X-Title, X-Student-Id, X-Password');
+    res.set('Access-Control-Allow-Headers', 'Content-Type, X-Name, X-Teacher-Key, X-File-Name, X-Title, X-Student-Id, X-Password');
     if (req.method === 'OPTIONS') return res.sendStatus(204);
     next();
   });
@@ -37,40 +55,172 @@ export function createApp({ apiKey, apiSecret, livekitUrl, store = new ClassStor
     if (!cls) return res.status(404).json({ error: 'No class found with that code.' });
 
     const isTeacher = Boolean(teacherKey) && teacherKey === cls.teacherKey;
-    let identity, displayName;
+    let identity, displayName, role;
     if (isTeacher) {
       displayName = String(name ?? '').trim().slice(0, 40) || 'Teacher';
       identity = 'teacher';
+      role = 'teacher';
     } else {
       const r = checkLogin(cls, studentId, password);
       if (r.error) return res.status(401).json({ error: r.error });
+      const l = live.get(cls.code);
+      role = roleOf(r.student);
+      if (role === 'student' && live.isLocked(cls.code)) {
+        return res.status(403).json({ error: 'The teacher has locked this class. Ask them to unlock it.', locked: true });
+      }
+      if (role === 'student' && cls.waitingRoom && !l.admitted.has(r.student.id)) {
+        // 403 with an error text, so app versions without a waiting screen show a clear message.
+        return res.status(403).json({
+          error: 'You are in the waiting room. The teacher will let you in soon.',
+          waiting: true,
+          title: cls.title,
+          ticket: live.wait(cls.code, r.student),
+        });
+      }
       displayName = r.student.name;
       identity = `s-${r.student.id}`;
       logAttendance(cls, r.student);
       store.persist();
     }
-    const at = new AccessToken(apiKey, apiSecret, {
-      identity,
-      name: displayName,
-      ttl: '4h',
-      metadata: JSON.stringify({ role: isTeacher ? 'teacher' : 'student' }),
-    });
-    at.addGrant({
-      room: cls.code,
-      roomJoin: true,
-      canSubscribe: true,
-      canPublishData: true,
-      canPublish: true,
-      roomAdmin: isTeacher,
-    });
     res.json({
-      token: await at.toJwt(),
+      token: await makeToken({ identity, name: displayName, role, room: cls.code }),
       url: livekitUrl,
       room: cls.code,
       title: cls.title,
-      role: isTeacher ? 'teacher' : 'student',
+      role,
       identity,
       name: displayName,
+    });
+  });
+
+  // ----- Live class controls (teacher and co-teachers) -----
+
+  // Returns { cls, identity, name, role } for the teacher or a listed student, or answers 403.
+  const member = (req, res, { staff = false } = {}) => {
+    const cls = store.get(req.params.code);
+    if (cls && req.get('X-Teacher-Key') === cls.teacherKey) {
+      return { cls, identity: 'teacher', name: decodeURIComponent(req.get('X-Name') || '').slice(0, 40) || 'Teacher', role: 'teacher' };
+    }
+    const r = cls && checkLogin(cls, req.get('X-Student-Id'), req.get('X-Password'));
+    if (r?.student && (!staff || r.student.coTeacher)) {
+      return { cls, student: r.student, identity: `s-${r.student.id}`, name: r.student.name, role: roleOf(r.student) };
+    }
+    res.status(403).json({ error: staff ? 'Only the teacher or a co-teacher can do this.' : 'You are not in this class.' });
+    return null;
+  };
+  const staff = (req, res) => member(req, res, { staff: true })?.cls;
+
+  // A student in the waiting room asks every few seconds whether they were let in.
+  app.get('/waiting/:ticket', (req, res) => res.json({ state: live.check(req.params.ticket) }));
+
+  const liveInfo = (cls) => ({
+    waitingRoom: Boolean(cls.waitingRoom),
+    locked: live.isLocked(cls.code),
+    waiting: live.waitingList(cls.code),
+    breakout: live.get(cls.code).breakout,
+  });
+
+  app.get('/classes/:code/live', (req, res) => {
+    const cls = staff(req, res);
+    if (cls) res.json(liveInfo(cls));
+  });
+
+  // Body: { waitingRoom?: bool, locked?: bool }
+  app.post('/classes/:code/live', (req, res) => {
+    const cls = staff(req, res);
+    if (!cls) return;
+    const { waitingRoom, locked } = req.body ?? {};
+    if (typeof waitingRoom === 'boolean') {
+      cls.waitingRoom = waitingRoom;
+      store.persist();
+      if (!waitingRoom) live.admitAll(cls.code);
+    }
+    if (typeof locked === 'boolean') live.setLocked(cls.code, locked);
+    res.json(liveInfo(cls));
+  });
+
+  // Body: { ids: [...] } or { all: true }
+  app.post('/classes/:code/admit', (req, res) => {
+    const cls = staff(req, res);
+    if (!cls) return;
+    if (req.body?.all === true) live.admitAll(cls.code);
+    else live.admit(cls.code, (Array.isArray(req.body?.ids) ? req.body.ids : []).map(String));
+    res.json(liveInfo(cls));
+  });
+
+  // Removes a student from the class or the waiting room. They can come back unless blocked or locked out.
+  app.post('/classes/:code/remove/:id', async (req, res) => {
+    const m = member(req, res, { staff: true });
+    if (!m) return;
+    const target = findStudent(m.cls, req.params.id);
+    if (target?.coTeacher && m.role !== 'teacher') return res.status(403).json({ error: 'Only the teacher can remove a co-teacher.' });
+    await kick(m.cls.code, req.params.id);
+    res.json(liveInfo(m.cls));
+  });
+
+  // Ends the class for everyone.
+  app.post('/classes/:code/end', async (req, res) => {
+    const cls = teacherClass(req, res);
+    if (!cls) return;
+    await closeBreakouts(cls.code);
+    live.clear(cls.code);
+    await rooms.deleteRoom(cls.code).catch(() => {});
+    res.json({ ok: true });
+  });
+
+  // Teacher makes a student a co-teacher (or a normal student again). Applies at once if they are in class.
+  app.post('/classes/:code/students/:id/coteacher', async (req, res) => {
+    const cls = teacherClass(req, res);
+    if (!cls) return;
+    const s = findStudent(cls, req.params.id);
+    if (!s) return res.status(404).json({ error: 'Student not found.' });
+    s.coTeacher = req.body?.on !== false;
+    store.persist();
+    await rooms.updateParticipant(cls.code, `s-${s.id}`, { metadata: JSON.stringify({ role: roleOf(s) }) }).catch(() => {});
+    res.json(publicStudent(s));
+  });
+
+  // ----- Breakout rooms: small groups, each in its own video room -----
+
+  // Body: { rooms: 3, assign: { "1001": 1, "1002": 2 } }. Send again to move students.
+  app.post('/classes/:code/breakout', async (req, res) => {
+    const cls = staff(req, res);
+    if (!cls) return;
+    const count = Number(req.body?.rooms);
+    if (!Number.isInteger(count) || count < 1 || count > MAX_BREAKOUTS) {
+      return res.status(400).json({ error: `Choose between 1 and ${MAX_BREAKOUTS} rooms.` });
+    }
+    const assign = {};
+    for (const [id, n] of Object.entries(req.body?.assign ?? {})) {
+      if (findStudent(cls, id) && Number.isInteger(n) && n >= 1 && n <= count) assign[id] = n;
+    }
+    live.get(cls.code).breakout = { rooms: count, assign };
+    res.json(liveInfo(cls));
+  });
+
+  app.delete('/classes/:code/breakout', async (req, res) => {
+    const cls = staff(req, res);
+    if (!cls) return;
+    await closeBreakouts(cls.code);
+    res.json(liveInfo(cls));
+  });
+
+  // A pass for one breakout room. Students only get the room they were put in.
+  app.post('/classes/:code/breakout/:n/join', async (req, res) => {
+    const m = member(req, res);
+    if (!m) return;
+    const n = Number(req.params.n);
+    const b = live.get(m.cls.code).breakout;
+    if (!b || !Number.isInteger(n) || n < 1 || n > b.rooms) return res.status(404).json({ error: 'That breakout room is closed.' });
+    if (m.role === 'student' && b.assign[m.student.id] !== n) return res.status(403).json({ error: 'You are not in that breakout room.' });
+    res.json({
+      token: await makeToken({ identity: m.identity, name: m.name, role: m.role, room: breakoutRoom(m.cls.code, n) }),
+      url: livekitUrl,
+      room: m.cls.code,
+      title: `Breakout room ${n}`,
+      role: m.role,
+      identity: m.identity,
+      name: m.name,
     });
   });
 

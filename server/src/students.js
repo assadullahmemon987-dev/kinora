@@ -40,7 +40,7 @@ export function checkLogin(cls, id, password) {
   return { student: s };
 }
 
-export const publicStudent = (s) => ({ id: s.id, name: s.name, blocked: s.blocked, createdAt: s.createdAt });
+export const publicStudent = (s) => ({ id: s.id, name: s.name, blocked: s.blocked, coTeacher: Boolean(s.coTeacher), createdAt: s.createdAt });
 
 export function logAttendance(cls, s) {
   cls.attendance ??= [];

@@ -29,6 +29,7 @@ class KinoraApi {
       throw KinoraException('Could not reach the class server at $base. Check your internet and the server address in Settings.');
     }
     final data = jsonDecode(res.body) as Map<String, dynamic>;
+    if (data['waiting'] == true) throw WaitingRoomException('${data['title']}', '${data['ticket']}');
     if (res.statusCode >= 400) {
       throw KinoraException(data['error']?.toString() ?? 'Something went wrong.');
     }
@@ -147,6 +148,86 @@ class KinoraApi {
     return [for (final m in data['students'] as List) AttendanceRow(m['id'], m['name'], m['present'] == true, DateTime.tryParse('${m['firstJoin']}')?.toLocal())];
   }
 
+  /// Makes a student a co-teacher, or a normal student again. Works during a class too.
+  static Future<void> setCoTeacher(String code, String teacherKey, String id, bool on) =>
+      _live('POST', code, '/students/$id/coteacher', teacherKey: teacherKey, body: {'on': on});
+
+  // ----- Live class: waiting room, lock, breakout rooms -----
+
+  static Future<Map<String, dynamic>> _live(String method, String code, String path,
+      {String? teacherKey, String? studentId, String? password, String? name, Object? body}) async {
+    final base = await serverUrl();
+    final req = http.Request(method, Uri.parse('$base/classes/$code$path'))
+      ..headers.addAll({
+        'Content-Type': 'application/json',
+        if (teacherKey != null) 'X-Teacher-Key': teacherKey,
+        if (studentId != null) 'X-Student-Id': studentId,
+        if (password != null) 'X-Password': password,
+        if (name != null) 'X-Name': Uri.encodeComponent(name),
+      });
+    if (body != null) req.body = jsonEncode(body);
+    final http.Response res;
+    try {
+      res = await http.Response.fromStream(await req.send().timeout(const Duration(seconds: 15)));
+    } catch (_) {
+      throw KinoraException('Could not reach the class server. Check your internet.');
+    }
+    final Map<String, dynamic> data;
+    try {
+      data = jsonDecode(res.body) as Map<String, dynamic>;
+    } on FormatException {
+      // An older server answers unknown addresses with a web page.
+      throw KinoraException('This feature needs the newest Kinora server. Please update the server.');
+    }
+    if (res.statusCode >= 400) throw KinoraException(data['error']?.toString() ?? 'Something went wrong.');
+    return data;
+  }
+
+  static Future<Map<String, dynamic>> _liveAs(JoinInfo i, String method, String path, [Object? body]) =>
+      _live(method, i.code, path, teacherKey: i.teacherKey, studentId: i.studentId, password: i.password, name: i.name, body: body);
+
+  static Future<LiveInfo> live(JoinInfo i) async => LiveInfo.fromJson(await _liveAs(i, 'GET', '/live'));
+
+  static Future<LiveInfo> setLive(JoinInfo i, {bool? waitingRoom, bool? locked}) async => LiveInfo.fromJson(await _liveAs(
+      i, 'POST', '/live', {if (waitingRoom != null) 'waitingRoom': waitingRoom, if (locked != null) 'locked': locked}));
+
+  /// Lets waiting students in; no [ids] means everyone.
+  static Future<LiveInfo> admit(JoinInfo i, [List<String>? ids]) async =>
+      LiveInfo.fromJson(await _liveAs(i, 'POST', '/admit', ids == null ? {'all': true} : {'ids': ids}));
+
+  static Future<LiveInfo> removeFromClass(JoinInfo i, String studentId) async =>
+      LiveInfo.fromJson(await _liveAs(i, 'POST', '/remove/$studentId'));
+
+  static Future<void> endClass(JoinInfo i) => _liveAs(i, 'POST', '/end');
+
+  static Future<LiveInfo> setBreakout(JoinInfo i, int rooms, Map<String, int> assign) async =>
+      LiveInfo.fromJson(await _liveAs(i, 'POST', '/breakout', {'rooms': rooms, 'assign': assign}));
+
+  static Future<void> closeBreakout(JoinInfo i) => _liveAs(i, 'DELETE', '/breakout');
+
+  static Future<JoinInfo> joinBreakout(JoinInfo i, int room) async {
+    final data = await _liveAs(i, 'POST', '/breakout/$room/join');
+    return JoinInfo(
+      teacherKey: i.teacherKey,
+      studentId: i.studentId,
+      password: i.password,
+      url: data['url'],
+      token: data['token'],
+      title: data['title'],
+      code: i.code,
+      isTeacher: data['role'] == 'teacher',
+      name: i.name,
+      breakout: room,
+    );
+  }
+
+  /// 'waiting', 'admitted' or 'denied'.
+  static Future<String> waitingState(String ticket) async {
+    final base = await serverUrl();
+    final res = await http.get(Uri.parse('$base/waiting/$ticket')).timeout(const Duration(seconds: 15));
+    return '${(jsonDecode(res.body) as Map)['state']}';
+  }
+
   static Future<JoinInfo> join({required String code, String name = '', String? teacherKey, String? studentId, String? password}) async {
     final data = await _post('/join', {
       'code': code.replaceAll(RegExp(r'\D'), ''),
@@ -164,6 +245,7 @@ class KinoraApi {
       title: data['title'],
       code: data['room'],
       isTeacher: data['role'] == 'teacher',
+      name: '${data['name'] ?? name}',
     );
   }
 }
@@ -175,12 +257,48 @@ class KinoraException implements Exception {
   String toString() => message;
 }
 
+/// The class uses a waiting room and the teacher has not let this student in yet.
+class WaitingRoomException extends KinoraException {
+  WaitingRoomException(this.title, this.ticket) : super('You are in the waiting room. The teacher will let you in soon.');
+  final String title, ticket;
+}
+
+/// Server-side state of a running class (teacher and co-teachers only).
+class LiveInfo {
+  LiveInfo(this.waitingRoom, this.locked, this.waiting, this.breakoutRooms, this.breakoutAssign);
+  final bool waitingRoom, locked;
+
+  /// Waiting students: ID and name.
+  final List<MapEntry<String, String>> waiting;
+
+  /// 0 when no breakout rooms are open.
+  final int breakoutRooms;
+
+  /// Student ID to room number.
+  final Map<String, int> breakoutAssign;
+
+  static LiveInfo fromJson(Map<String, dynamic> m) {
+    final b = m['breakout'] as Map?;
+    return LiveInfo(
+      m['waitingRoom'] == true,
+      m['locked'] == true,
+      [for (final w in m['waiting'] as List) MapEntry('${w['id']}', '${w['name']}')],
+      (b?['rooms'] as num?)?.toInt() ?? 0,
+      {for (final e in ((b?['assign'] ?? {}) as Map).entries) '${e.key}': (e.value as num).toInt()},
+    );
+  }
+}
+
 class JoinInfo {
-  JoinInfo({this.teacherKey, this.studentId, this.password, required this.url, required this.token, required this.title, required this.code, required this.isTeacher});
+  JoinInfo({this.teacherKey, this.studentId, this.password, required this.url, required this.token, required this.title, required this.code, required this.isTeacher, this.name = '', this.breakout});
   final String url, token, title, code;
   final bool isTeacher;
   final String? teacherKey;
   final String? studentId, password;
+  final String name;
+
+  /// Breakout room number, or null in the main class.
+  final int? breakout;
 }
 
 /// A class this device's teacher created, kept so the same code is reused every session.
@@ -242,11 +360,11 @@ class LibraryItem {
 }
 
 class Student {
-  Student(this.id, this.name, this.blocked, this.password);
+  Student(this.id, this.name, this.blocked, this.password, this.coTeacher);
   final String id, name;
-  final bool blocked;
+  final bool blocked, coTeacher;
   final String? password;
-  static Student fromJson(dynamic m) => Student('${m['id']}', '${m['name']}', m['blocked'] == true, m['password'] as String?);
+  static Student fromJson(dynamic m) => Student('${m['id']}', '${m['name']}', m['blocked'] == true, m['password'] as String?, m['coTeacher'] == true);
 }
 
 class AttendanceRow {

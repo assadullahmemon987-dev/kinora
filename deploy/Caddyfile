@@ -4,7 +4,7 @@
 
 # Web app + API on one address, e.g. https://api.example.duckdns.org
 {$API_DOMAIN} {
-	@api path /health /join /classes /classes/* /files/*
+	@api path /health /join /waiting/* /classes /classes/* /files/*
 	handle @api {
 		reverse_proxy localhost:3000
 	}

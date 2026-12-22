@@ -167,7 +167,7 @@ class _StudentsScreenState extends State<StudentsScreen> {
             child: Text(s.name.isEmpty ? '?' : s.name[0].toUpperCase()),
           ),
           title: Text(s.name, style: TextStyle(decoration: s.blocked ? TextDecoration.lineThrough : null)),
-          subtitle: Text('ID ${s.id}${s.blocked ? ' · Blocked' : ''}'),
+          subtitle: Text('ID ${s.id}${s.coTeacher ? ' · Co-teacher' : ''}${s.blocked ? ' · Blocked' : ''}'),
           trailing: PopupMenuButton<String>(
             onSelected: (v) async {
               switch (v) {
@@ -177,12 +177,15 @@ class _StudentsScreenState extends State<StudentsScreen> {
                   if (r != null && mounted) await _showLogins([r!]);
                 case 'block':
                   await _run(() => KinoraApi.setBlocked(c, s.id, !s.blocked));
+                case 'co':
+                  await _run(() => KinoraApi.setCoTeacher(c.code, c.teacherKey, s.id, !s.coTeacher));
                 case 'remove':
                   await _run(() => KinoraApi.removeStudent(c, s.id));
               }
             },
             itemBuilder: (_) => [
               const PopupMenuItem(value: 'reset', child: Text('Reset password')),
+              PopupMenuItem(value: 'co', child: Text(s.coTeacher ? 'Stop being co-teacher' : 'Make co-teacher')),
               PopupMenuItem(value: 'block', child: Text(s.blocked ? 'Unblock' : 'Block')),
               const PopupMenuItem(value: 'remove', child: Text('Remove from class')),
             ],
