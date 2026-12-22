@@ -109,7 +109,7 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
     final n = s.notice;
     if (n != null) {
       s.clearNotice();
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(n)));
+      _snack(n);
     }
     setState(() {});
   }
@@ -216,7 +216,12 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
     if (mounted) Navigator.of(context).pop();
   }
 
-  void _snack(String m) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+  /// Shown above the button bar, so a message never covers the button it talks about.
+  void _snack(String m) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(m),
+        behavior: SnackBarBehavior.floating,
+        margin: const EdgeInsets.fromLTRB(12, 0, 12, 84),
+      ));
 
   // ---------- UI ----------
 
@@ -311,7 +316,7 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
             transformationController: _zoom,
             minScale: 1,
             maxScale: 5,
-            panEnabled: !(s.board.canDraw && s.board.annotating),
+            panEnabled: !s.board.drawing,
             child: BoardView(
               board: s.board,
               background: main != null
@@ -341,7 +346,7 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
           ]),
         ),
       ),
-      if (s.board.canDraw && s.board.annotating)
+      if (s.board.drawing)
         Positioned(top: 8, left: 0, right: 70, child: Center(child: BoardToolbar(board: s.board))),
       if (screen != null && camera != null)
         Positioned(right: 12, bottom: 12, width: 220, height: 124, child: _tile(camera, t?.name ?? 'Teacher')),
@@ -359,7 +364,7 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
       if (speakers.isNotEmpty)
         Positioned(
           left: 12,
-          top: s.board.annotating ? 64 : 12,
+          top: s.board.drawing ? 64 : 12,
           child: Wrap(spacing: 8, children: [
             for (final p in speakers.take(4)) Chip(avatar: const Icon(Icons.mic, size: 16), label: Text(p.name)),
           ]),
@@ -379,6 +384,16 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
         ]),
       );
 
+  void _studentWhiteboard() {
+    if (!s.board.canDraw) {
+      return _snack(s.board.whiteboard
+          ? 'You can watch the whiteboard. Raise your hand and the teacher can let you draw.'
+          : 'The whiteboard shows here when the teacher opens it. Raise your hand to ask to draw.');
+    }
+    if (!s.board.whiteboard) return _snack('The teacher has closed the whiteboard. You can draw when it opens again.');
+    s.board.toggleAnnotating();
+  }
+
   Widget _controls(bool wide) {
     final me = s.me;
     final micOn = me?.isMicrophoneEnabled() ?? false;
@@ -391,6 +406,9 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
           s.canSpeak ? s.toggleCamera : () => _snack('Raise your hand and the teacher can let you turn on your camera.'),
           active: camOn, disabled: !s.canSpeak),
       if (!s.isTeacher) _btn(Icons.back_hand, s.handUp ? 'Lower hand' : 'Raise hand', s.toggleHand, active: s.handUp),
+      if (!s.isTeacher)
+        _btn(Icons.developer_board, s.board.drawing ? 'Hide pens' : 'Whiteboard', _studentWhiteboard,
+            active: s.board.drawing, disabled: !s.board.canDraw),
       if (!s.isTeacher && s.canShare) ...[
         if (canShareScreen)
           _btn(Icons.present_to_all, s.isSharingScreen ? 'Stop share' : 'Share screen', _toggleScreenShare,
@@ -401,6 +419,9 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
         _btn(Icons.draw, s.board.annotating ? 'Hide pens' : 'Draw', s.board.toggleAnnotating, active: s.board.annotating),
         _btn(Icons.developer_board, s.board.whiteboard ? 'Close board' : 'Whiteboard',
             () => s.board.setWhiteboard(!s.board.whiteboard), active: s.board.whiteboard),
+        _btn(s.board.allMayDraw ? Icons.edit : Icons.edit_off,
+            s.board.allMayDraw ? 'Student draw: on' : 'Student draw: off', () => s.board.setAllMayDraw(!s.board.allMayDraw),
+            active: s.board.allMayDraw),
         _btn(s.studentsMayShare ? Icons.screen_share : Icons.stop_screen_share,
             s.studentsMayShare ? 'Student share: on' : 'Student share: off', () => s.setStudentsMayShare(!s.studentsMayShare),
             active: s.studentsMayShare),
@@ -594,6 +615,13 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
           trailing: !s.isTeacher
               ? null
               : Row(mainAxisSize: MainAxisSize.min, children: [
+                  if (s.board.whiteboard)
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      tooltip: s.board.mayDraw(p.identity) ? 'Stop drawing on the whiteboard' : 'Let draw on the whiteboard',
+                      icon: Icon(s.board.mayDraw(p.identity) ? Icons.edit : Icons.edit_off),
+                      onPressed: () => s.board.setMayDraw(p.identity, !s.board.mayDraw(p.identity)),
+                    ),
                   IconButton(
                     tooltip: p.isMicrophoneEnabled() ? 'Mute mic' : 'Let speak (turns mic on)',
                     icon: Icon(p.isMicrophoneEnabled() ? Icons.mic_off : Icons.mic),
