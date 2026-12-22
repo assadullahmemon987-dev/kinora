@@ -4,6 +4,7 @@ import '../theme.dart';
 import 'classroom_screen.dart';
 import 'library_screen.dart';
 import 'students_screen.dart';
+import 'waiting_screen.dart';
 import '../widgets/invite.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -42,7 +43,17 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _open(Future<JoinInfo> Function() join) async {
     setState(() => _busy = true);
     try {
-      final info = await join();
+      JoinInfo info;
+      try {
+        info = await join();
+      } on WaitingRoomException catch (w) {
+        if (!mounted) return;
+        final admitted = await Navigator.of(context)
+            .push<bool>(MaterialPageRoute(builder: (_) => WaitingScreen(title: w.title, ticket: w.ticket)));
+        if (admitted == null) return; // The student stopped waiting.
+        if (!admitted) return _snack('The teacher did not let you in. Please contact your teacher.');
+        info = await join();
+      }
       if (!mounted) return;
       await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ClassroomScreen(info: info)));
     } catch (e) {

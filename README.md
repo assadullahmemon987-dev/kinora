@@ -25,6 +25,20 @@ Live video classes for Windows and Android: up to 100 students, 2-hour classes, 
 - Class materials library: PDFs, slides, Word files, images, voice notes and Google Drive links that students open any time with the class code (kept until the teacher deletes them)
 - Record button that shows a "Recording" badge; the teacher records locally (OBS, Game Bar or Android screen recorder)
 
+## Class tools
+
+- Waiting room, lock the class, remove a student, end the class for everyone
+- Co-teachers: a student account that gets the class controls during the class
+- Breakout rooms (up to 20): mix students or choose, move them, visit, message all rooms, "Help" button for students
+- Polls and quizzes with live counts, shared results and "who answered what"
+- Reactions, and lasting answers next to a name (Yes, No, Slower, Faster, Break)
+- Gallery and speaker view, pin (own screen), spotlight (everyone), focus mode (students see only the teacher)
+- Private chat, chat rules (everyone, only the teacher, nobody), copy the chat
+- Class timer, choice of microphone, speaker and camera, "Save data" (no camera videos)
+- Shortcuts: Alt+A microphone, Alt+V camera, Alt+Y raise hand
+
+Waiting room, lock, co-teachers, breakout rooms and "end for everyone" need the matching server version.
+
 ## Getting the apps
 
 Every push to `main` builds the apps on GitHub Actions. Open **Actions > latest run > Artifacts** to download:

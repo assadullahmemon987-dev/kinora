@@ -5,13 +5,17 @@ import 'package:flutter_background/flutter_background.dart';
 import 'package:livekit_client/livekit_client.dart';
 import 'api.dart';
 import 'board.dart';
+import 'class_tools.dart';
 import '../platform.dart';
 
 /// One chat line in the class.
 class ChatLine {
-  ChatLine(this.from, this.text, this.mine);
+  ChatLine(this.from, this.text, this.mine, {this.to});
   final String from, text;
   final bool mine;
+
+  /// Set on private messages: who it was sent to.
+  final String? to;
 }
 
 /// Wraps the LiveKit room with Kinora's class rules:
@@ -50,6 +54,31 @@ class ClassSession extends ChangeNotifier {
 
   bool get isTeacher => info.isTeacher;
 
+  /// The teacher or a co-teacher: may use the class controls.
+  bool get isStaff => isTeacher || (me != null && isStaffParticipant(me!));
+  bool get inBreakout => info.breakout != null;
+
+  /// Reactions, polls, timer, focus mode, breakout rooms.
+  late final ClassTools tools = ClassTools(
+    send: (msg, {to}) => _send(msg, to: to),
+    myIdentity: () => me?.identity ?? '',
+  );
+
+  /// Waiting room, lock and waiting students (teacher and co-teachers).
+  LiveInfo? live;
+  Timer? _liveTimer;
+  bool _wasStaff = false;
+
+  /// Chat messages that arrived since the chat was last open.
+  int unread = 0;
+
+  /// Saves mobile data: no camera videos, only sound and shared screens.
+  bool lowData = false;
+
+  /// While this person is in a breakout room the main class stays connected but silent.
+  bool mediaPaused = false;
+  bool _micBefore = false, _cameraBefore = false;
+
   /// Whiteboard and annotations (teacher draws, everyone sees).
   late final BoardModel board = BoardModel(
     canDraw: info.isTeacher,
@@ -63,12 +92,25 @@ class ClassSession extends ChangeNotifier {
   final Set<String> allowedSharers = {};
   LocalParticipant? get me => room.localParticipant;
 
-  bool isTeacherParticipant(Participant p) {
+  String _roleOf(Participant p) {
     try {
-      return (jsonDecode(p.metadata ?? '{}') as Map)['role'] == 'teacher';
+      return '${(jsonDecode(p.metadata ?? '{}') as Map)['role']}';
     } catch (_) {
-      return false;
+      return '';
     }
+  }
+
+  bool isTeacherParticipant(Participant p) => _roleOf(p) == 'teacher';
+  bool isCoTeacher(Participant p) => _roleOf(p) == 'coteacher';
+  bool isStaffParticipant(Participant p) => isTeacherParticipant(p) || isCoTeacher(p);
+
+  List<RemoteParticipant> get staff => room.remoteParticipants.values.where(isStaffParticipant).toList();
+
+  /// Exactly one device tells newcomers the class state: the teacher's, or a co-teacher's while the teacher is away.
+  bool _bringsUpToDate(Participant newcomer) {
+    if (inBreakout) return false;
+    if (isTeacher) return true;
+    return isStaff && !staff.any((p) => p.identity != newcomer.identity && (isTeacherParticipant(p) || p.identity.compareTo(me!.identity) < 0));
   }
 
   Participant? get teacher {
@@ -88,20 +130,25 @@ class ClassSession extends ChangeNotifier {
       ..on<DataReceivedEvent>(_onData)
       ..on<ParticipantConnectedEvent>((e) {
         // Tell late joiners that the class is being recorded.
-        if (!isTeacher) return;
+        if (!_bringsUpToDate(e.participant)) return;
         final to = [e.participant.identity];
         if (recording) _send({'t': 'rec', 'on': true}, to: to);
         if (studentsMayUnmute) _send({'t': 'cmd', 'a': 'allow-unmute', 'on': true}, to: to);
         if (studentsMayShare) _send({'t': 'cmd', 'a': 'allow-share', 'on': true}, to: to);
-        board.syncTo(e.participant.identity);
+        if (isTeacher) board.syncTo(e.participant.identity);
+        tools.syncTo(e.participant.identity);
         for (final f in files) {
           _send({'t': 'file', ...f.toJson()}, to: to);
         }
       })
+      ..on<TrackPublishedEvent>((_) => _applySubscriptions())
+      ..on<TrackSubscribedEvent>((_) => _applySubscriptions())
+      ..on<ParticipantMetadataUpdatedEvent>((_) => _checkRole())
       ..on<RoomDisconnectedEvent>((e) {
         endedReason = switch (e.reason) {
           DisconnectReason.duplicateIdentity => 'Your account was signed in on another device, so you were signed out here.',
           DisconnectReason.participantRemoved => 'The teacher removed you from the class.',
+          DisconnectReason.roomDeleted => 'The teacher ended the class.',
           DisconnectReason.clientInitiated => null,
           _ => 'You were disconnected from the class.',
         };
@@ -109,11 +156,21 @@ class ClassSession extends ChangeNotifier {
       })
       ..on<ParticipantDisconnectedEvent>((e) {
         raisedHands.remove(e.participant.identity);
+        tools.left(e.participant.identity);
         notifyListeners();
       });
     room.addListener(notifyListeners);
+    tools.addListener(notifyListeners);
     await room.connect(info.url, info.token);
-    if (isTeacher) {
+    if (inBreakout) {
+      // Small groups: everyone can talk and share.
+      canSpeak = canShare = true;
+      try {
+        await me?.setMicrophoneEnabled(true);
+      } catch (_) {
+        notice = 'No microphone found, or permission was denied.';
+      }
+    } else if (isTeacher) {
       canSpeak = true;
       // A missing or busy mic/camera must not stop the class from starting.
       final problems = <String>[];
@@ -132,10 +189,150 @@ class ClassSession extends ChangeNotifier {
             'The class has started; you can still share your screen and chat.';
       }
     }
+    _checkRole();
     notifyListeners();
   }
 
+  /// Runs when joining and when the teacher makes this student a co-teacher (or stops it).
+  void _checkRole() {
+    if (inBreakout) return;
+    if (isStaff && !_wasStaff) {
+      _wasStaff = true;
+      if (!isTeacher) {
+        canSpeak = canShare = true;
+        notice = 'You are a co-teacher in this class.';
+      }
+      _refreshLive(first: true);
+      _liveTimer = Timer.periodic(const Duration(seconds: 5), (_) => _refreshLive());
+    } else if (!isStaff && _wasStaff) {
+      _wasStaff = false;
+      _liveTimer?.cancel();
+      live = null;
+      canSpeak = studentsMayUnmute;
+      canShare = studentsMayShare;
+      if (!canSpeak) {
+        me?.setMicrophoneEnabled(false);
+        me?.setCameraEnabled(false);
+      }
+      notice = 'You are no longer a co-teacher.';
+    }
+    notifyListeners();
+  }
+
+  Future<void> _refreshLive({bool first = false}) async {
+    final LiveInfo info;
+    try {
+      info = await KinoraApi.live(this.info);
+    } catch (_) {
+      return; // Offline for a moment, or an older server without these features.
+    }
+    if (_left) return;
+    if (first && tools.breakoutRooms == 0 && info.breakoutRooms > 0) {
+      // The teacher's app was restarted while breakout rooms were open.
+      tools.breakoutRooms = info.breakoutRooms;
+      tools.breakoutAssign = info.breakoutAssign;
+    }
+    _setLive(info);
+  }
+
+  void _setLive(LiveInfo info) {
+    final known = {for (final w in live?.waiting ?? const <MapEntry<String, String>>[]) w.key};
+    final fresh = info.waiting.where((w) => !known.contains(w.key)).toList();
+    if (fresh.isNotEmpty) {
+      notice = fresh.length == 1 ? '${fresh.first.value} is in the waiting room.' : '${fresh.length} students are in the waiting room.';
+    }
+    live = info;
+    notifyListeners();
+  }
+
+  // ----- waiting room, lock, end (teacher and co-teachers) -----
+
+  Future<void> setWaitingRoom(bool on) async => _setLive(await KinoraApi.setLive(info, waitingRoom: on));
+  Future<void> setLocked(bool on) async => _setLive(await KinoraApi.setLive(info, locked: on));
+  Future<void> admit([List<String>? ids]) async => _setLive(await KinoraApi.admit(info, ids));
+
+  /// [identity] is a participant identity; waiting students are removed with 's-' + their ID.
+  Future<void> removeFromClass(String identity) async =>
+      _setLive(await KinoraApi.removeFromClass(info, identity.replaceFirst('s-', '')));
+
+  Future<void> setCoTeacher(String identity, bool on) =>
+      KinoraApi.setCoTeacher(info.code, info.teacherKey!, identity.replaceFirst('s-', ''), on);
+
+  Future<void> endForEveryone() => KinoraApi.endClass(info);
+
+  // ----- breakout rooms -----
+
+  Future<void> openBreakouts(int rooms, Map<String, int> assign) async {
+    _setLive(await KinoraApi.setBreakout(info, rooms, assign));
+    await tools.update(() {
+      tools.breakoutRooms = rooms;
+      tools.breakoutAssign = assign;
+    });
+  }
+
+  Future<void> closeBreakouts() async {
+    // Tell students first, so they leave by themselves instead of being cut off.
+    await tools.update(() {
+      tools.breakoutRooms = 0;
+      tools.breakoutAssign = {};
+    });
+    await KinoraApi.closeBreakout(info);
+  }
+
+  Future<void> broadcast(String text) => _send({'t': 'say', 'text': text});
+  Future<void> askForHelp(int room) async {
+    if (staff.isNotEmpty) await _send({'t': 'help', 'room': room}, to: [for (final p in staff) p.identity]);
+  }
+
+  // ----- what this device downloads -----
+
+  Future<void> setLowData(bool on) async {
+    lowData = on;
+    notifyListeners();
+    await _applySubscriptions();
+  }
+
+  Future<void> pauseMedia(bool on) async {
+    mediaPaused = on;
+    if (on) {
+      _micBefore = me?.isMicrophoneEnabled() ?? false;
+      _cameraBefore = me?.isCameraEnabled() ?? false;
+      try {
+        await me?.setMicrophoneEnabled(false);
+        await me?.setCameraEnabled(false);
+      } catch (_) {
+        // Nothing was on.
+      }
+    } else if (isStaff && !_left && room.connectionState == ConnectionState.connected) {
+      // Back from visiting a group: go on teaching as before. Students come back muted.
+      try {
+        if (_micBefore) await me?.setMicrophoneEnabled(true);
+        if (_cameraBefore) await me?.setCameraEnabled(true);
+      } catch (_) {
+        notice = 'Turn your microphone and camera on again.';
+      }
+    }
+    await _applySubscriptions();
+    notifyListeners();
+  }
+
+  Future<void> _applySubscriptions() async {
+    for (final p in room.remoteParticipants.values.toList()) {
+      for (final pub in p.trackPublications.values.toList()) {
+        final want = !mediaPaused && !(lowData && pub.source == TrackSource.camera);
+        if (pub.subscribed == want) continue;
+        want ? await pub.subscribe() : await pub.unsubscribe();
+      }
+    }
+  }
+
+  bool _left = false;
+
   Future<void> leave() async {
+    _left = true;
+    _liveTimer?.cancel();
+    tools.removeListener(notifyListeners);
+    tools.dispose();
     board.dispose();
     await _listener?.dispose();
     room.removeListener(notifyListeners);
@@ -163,10 +360,33 @@ class ClassSession extends ChangeNotifier {
     }
     final sender = e.participant;
     final fromTeacher = sender != null && isTeacherParticipant(sender);
+    final fromStaff = sender != null && isStaffParticipant(sender);
     if (fromTeacher && board.handle(msg)) return;
+    if (sender != null) {
+      try {
+        if (tools.handle(msg, sender: sender.identity, name: sender.name, fromStaff: fromStaff)) return;
+      } catch (_) {
+        return; // Badly formed message.
+      }
+    }
     switch (msg['t']) {
       case 'chat':
-        chat.add(ChatLine(sender?.name ?? 'Someone', '${msg['text']}', false));
+        final private = msg['pm'] == true;
+        // The teacher's chat rules also hold for students with an old or changed app.
+        final allowed = fromStaff ||
+            inBreakout ||
+            switch (tools.chatMode) {
+              ChatMode.everyone => true,
+              ChatMode.teacherOnly => private && isStaff,
+              ChatMode.off => false,
+            };
+        if (!allowed) return;
+        chat.add(ChatLine(sender?.name ?? 'Someone', '${msg['text']}', false, to: private ? 'me' : null));
+        unread++;
+      case 'say':
+        if (fromStaff) announcement = '${msg['text']}';
+      case 'help':
+        if (isStaff) notice = '${sender?.name ?? 'A student'} asks for help in breakout room ${msg['room']}.';
       case 'hand':
         if (sender != null) {
           msg['up'] == true ? raisedHands.add(sender.identity) : raisedHands.remove(sender.identity);
@@ -178,15 +398,28 @@ class ClassSession extends ChangeNotifier {
           notice = '${fromTeacher ? 'The teacher' : sender.name} shared ${f.name}';
         }
       case 'rec':
-        if (fromTeacher) recording = msg['on'] == true;
+        if (fromStaff) recording = msg['on'] == true;
       case 'cmd':
-        if (fromTeacher) _onTeacherCommand('${msg['a']}', msg);
+        if (fromStaff) _onTeacherCommand('${msg['a']}', msg, fromTeacher: fromTeacher);
     }
     notifyListeners();
   }
 
-  Future<void> _onTeacherCommand(String action, Map<String, dynamic> msg) async {
+  /// Message from the teacher to all breakout rooms, shown until closed.
+  String? announcement;
+
+  Future<void> _onTeacherCommand(String action, Map<String, dynamic> msg, {required bool fromTeacher}) async {
+    if (isStaff) {
+      // Class settings changed by the teacher or another co-teacher: just keep the buttons right.
+      if (action == 'allow-unmute') studentsMayUnmute = msg['on'] == true;
+      if (action == 'allow-share') studentsMayShare = msg['on'] == true;
+      const direct = {'mute-mic', 'stop-video', 'stop-share', 'ask-camera'};
+      if (isTeacher || !fromTeacher || !direct.contains(action)) return notifyListeners();
+    }
     switch (action) {
+      case 'lower-hand':
+        handUp = false;
+        notice = 'The teacher lowered your hand.';
       case 'allow-unmute':
         studentsMayUnmute = msg['on'] == true;
         canSpeak = studentsMayUnmute;
@@ -239,12 +472,18 @@ class ClassSession extends ChangeNotifier {
 
   // ----- actions -----
 
-  Future<void> sendChat(String text) async {
-    final t = text.trim();
+  /// [to] is the list of people for a private message, [toName] how to show them.
+  Future<void> sendChat(String text, {List<String>? to, String? toName}) async {
+    var t = text.trim();
     if (t.isEmpty) return;
-    chat.add(ChatLine('Me', t, true));
+    if (t.length > 500) t = t.substring(0, 500);
+    if (to != null && to.isEmpty) {
+      notice = 'That person is not in the class right now.';
+      return notifyListeners();
+    }
+    chat.add(ChatLine('Me', t, true, to: to == null ? null : toName));
     notifyListeners();
-    await _send({'t': 'chat', 'text': t.length > 500 ? t.substring(0, 500) : t});
+    await _send({'t': 'chat', 'text': t, if (to != null) 'pm': true}, to: to);
   }
 
   Future<void> toggleHand() async {
@@ -278,6 +517,20 @@ class ClassSession extends ChangeNotifier {
     raisedHands.clear();
     notifyListeners();
     await _send({'t': 'cmd', 'a': 'mute-all'});
+  }
+
+  Future<void> lowerHand(String identity) async {
+    raisedHands.remove(identity);
+    notifyListeners();
+    await _send({'t': 'cmd', 'a': 'lower-hand'}, to: [identity]);
+  }
+
+  Future<void> lowerAllHands() async {
+    if (raisedHands.isEmpty) return;
+    final up = raisedHands.toList();
+    raisedHands.clear();
+    notifyListeners();
+    await _send({'t': 'cmd', 'a': 'lower-hand'}, to: up);
   }
 
   Future<void> invite(String identity) async {

@@ -14,6 +14,14 @@ This runs Kinora's video server for $0 a month on one Oracle Always Free Arm ser
    ```
 6. In the app's settings, set the server address to `https://<API_DOMAIN>`.
 
+## Updating
+
+On the server, get the newest package and run the setup again. Classes, students and files are kept. Do this when no class is running:
+
+```
+curl -fL https://github.com/assadullahmemon987-dev/kinora/releases/latest/download/kinora-server.tar.gz | tar xz && cd kinora/deploy && ./setup.sh
+```
+
 ## Keeping it free
 
 - Run classes back to back, never two at once.
