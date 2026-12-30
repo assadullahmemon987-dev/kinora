@@ -19,3 +19,8 @@ ANDROID (phone / tablet):
 
 Teachers: create a class, add students (each gets an ID and password),
 then share the class code with your students.
+
+Teachers: make a teacher account (I am a teacher > Keep your classes safe),
+so your classes open on any phone or PC.
+
+Urdu: tap the button at the top of the first screen.

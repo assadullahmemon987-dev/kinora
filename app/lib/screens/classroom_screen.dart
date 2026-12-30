@@ -449,7 +449,7 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
             ),
           Center(
             child: Padding(
-              padding: const EdgeInsets.only(right: 16),
+              padding: const EdgeInsetsDirectional.only(end: 16),
               child: Text(tr('Code {0}', [widget.info.code]), style: const TextStyle(color: Colors.white70)),
             ),
           ),

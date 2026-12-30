@@ -37,6 +37,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _refresh();
+    appLanguage.addListener(Reminders.sync); // Reminders are written in the chosen language.
     // Opened from an invite link (web): ?class=123456789 fills in the code.
     final linkCode = Uri.base.queryParameters['class']?.replaceAll(RegExp(r'\D'), '') ?? '';
     StudentLogin.load().then((l) {
@@ -47,6 +48,15 @@ class _HomeScreenState extends State<HomeScreen> {
       }
       if (linkCode.length == 9) _code.text = linkCode;
     });
+  }
+
+  @override
+  void dispose() {
+    appLanguage.removeListener(Reminders.sync);
+    for (final c in [_teacherName, _code, _studentId, _password]) {
+      c.dispose();
+    }
+    super.dispose();
   }
 
   /// Shows what is saved here at once, then brings classes from the teacher account and the timetables.

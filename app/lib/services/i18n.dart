@@ -45,19 +45,27 @@ String trMessage(String en) {
 
 String get _locale => isUrdu ? 'ur' : 'en';
 String formatDay(DateTime d) => DateFormat('EEE d MMM', _locale).format(d);
-String formatTime(DateTime d) => DateFormat('h:mm a', _locale).format(d);
+String formatTime(DateTime d) {
+  if (!isUrdu) return DateFormat('h:mm a').format(d);
+  // Urdu names the part of the day instead of AM and PM.
+  final part = switch (d.hour) { < 4 || >= 20 => 'رات', < 12 => 'صبح', < 16 => 'دوپہر', _ => 'شام' };
+  return '$part ${DateFormat('h:mm', 'ur').format(d)}';
+}
 String formatDayTime(DateTime d) => '${formatDay(d)}${isUrdu ? '، ' : ', '}${formatTime(d)}';
 
 /// Short weekday name, 1 = Monday.
 String weekdayName(int day) => DateFormat('EEE', _locale).format(DateTime(2024, 1, day)); // 1 January 2024 was a Monday
 
-/// Rebuilds all open screens in the new language.
+/// Switches between English and Urdu.
 class LanguageButton extends StatelessWidget {
   const LanguageButton({super.key});
   @override
-  Widget build(BuildContext context) => TextButton.icon(
-        icon: const Icon(Icons.translate),
-        label: Text(isUrdu ? 'English' : 'اردو'),
-        onPressed: () => setLanguage(isUrdu ? 'en' : 'ur'),
+  Widget build(BuildContext context) => ValueListenableBuilder(
+        valueListenable: appLanguage,
+        builder: (_, __, ___) => TextButton.icon(
+          icon: const Icon(Icons.translate),
+          label: Text(isUrdu ? 'English' : 'اردو'),
+          onPressed: () => setLanguage(isUrdu ? 'en' : 'ur'),
+        ),
       );
 }

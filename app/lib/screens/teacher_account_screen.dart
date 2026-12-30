@@ -135,7 +135,7 @@ class _TeacherAccountScreenState extends State<TeacherAccountScreen> {
       ),
     );
     if (yes != true) return;
-    await _run(() async => tr('{0} classes restored.', [await restoreFile(await picked.first.readAsBytes())]));
+    await _run(() async => tr('Classes restored: {0}', [await restoreFile(await picked.first.readAsBytes())]));
   }
 
   @override
@@ -205,7 +205,7 @@ class _TeacherAccountScreenState extends State<TeacherAccountScreen> {
           contentPadding: EdgeInsets.zero,
           leading: const CircleAvatar(backgroundColor: KinoraColors.teal, foregroundColor: Colors.white, child: Icon(Icons.person)),
           title: Text(_account!.username, style: text.titleLarge),
-          subtitle: Text(tr('{0} classes in your account', [_classes.length])),
+          subtitle: Text(tr('Classes in your account: {0}', [_classes.length])),
         ),
         const SizedBox(height: 8),
         Text(tr('If you forget your password, set a new one here on a device that is still logged in.')),

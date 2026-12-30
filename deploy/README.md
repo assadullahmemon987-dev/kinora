@@ -27,3 +27,11 @@ curl -fL https://github.com/assadullahmemon987-dev/kinora/releases/latest/downlo
 - Run classes back to back, never two at once.
 - Teacher video is capped at about 540p and students join with cameras off (done in the app).
 - Oracle includes 10 TB of outgoing data a month; 4 daily 2-hour classes of 100 students is estimated at about 6.5 TB.
+
+## Backups
+
+The server keeps a copy of all classes and teacher accounts for each of the last 14 days in `/data/backups`
+(volume `kinora_data`). If the main file is damaged, it is set aside and the newest copy is used by itself.
+These copies are on the same server, so teachers should also use **Save backup** in the app
+(Teacher account). The Windows app saves one in Documents every day. To move to a new server, make a
+teacher account there and use **Restore a backup**. Uploaded files are not part of a backup.

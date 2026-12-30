@@ -53,3 +53,15 @@ Set the server address in the app's settings (gear icon) to your server's `https
 ## Server
 
 See `deploy/README.md` to set up the free server. Run the server tests with `cd server && npm test`.
+
+## Android signing key
+
+Released APKs are signed with one permanent key, so phones can update the app without uninstalling it.
+The key is the repository secret `KINORA_ANDROID_KEY` (Settings > Secrets and variables > Actions), one line:
+the password, a colon, and the PKCS#12 key file in base64 (alias `kinora`). It is never in the code.
+Keep a second copy somewhere safe: without this key, every phone must uninstall Kinora once more.
+
+## Translations
+
+The app is in English and Urdu. Write texts as `tr('English text')` and add the Urdu to
+`app/lib/services/ur.dart`; a test fails when one is missing.
