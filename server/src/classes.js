@@ -1,7 +1,7 @@
 // In-memory store of classes. A class has a 9-digit code, a title,
 // and a secret teacher key that only the creator receives.
 import { randomInt, randomBytes } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { loadJson, saveJson } from './safe-json.js';
 
 export class ClassStore {
   // file: optional JSON file so classes survive server restarts.
@@ -9,14 +9,32 @@ export class ClassStore {
     this.file = file;
     this.byCode = new Map();
     if (file) {
-      try {
-        for (const c of JSON.parse(readFileSync(file, 'utf8'))) this.byCode.set(c.code, c);
-      } catch { /* first run */ }
+      for (const c of loadJson(file)) this.byCode.set(c.code, c);
     }
   }
 
   persist() {
-    if (this.file) writeFileSync(this.file, JSON.stringify([...this.byCode.values()]));
+    clearTimeout(this.timer);
+    this.timer = null;
+    if (this.file) saveJson(this.file, [...this.byCode.values()]);
+  }
+
+  // For small, frequent changes such as 100 students joining at once: one save per second.
+  persistSoon() {
+    if (!this.file || this.timer) return;
+    this.timer = setTimeout(() => {
+      try { this.persist(); } catch (e) { console.error('Could not save classes:', e.message); }
+    }, 1000);
+  }
+
+  // Puts a class from a teacher's backup file back. Returns the class, or null if the code is
+  // in use by a class with another teacher key.
+  restore(data) {
+    const old = this.byCode.get(data.code);
+    if (old && old.teacherKey !== data.teacherKey) return null;
+    this.byCode.set(data.code, data);
+    this.persist();
+    return data;
   }
 
   create(title) {
@@ -48,6 +66,10 @@ export class ClassStore {
     cls.library = (cls.library ?? []).filter((i) => i.id !== id);
     this.persist();
     return item;
+  }
+
+  all() {
+    return [...this.byCode.values()];
   }
 
   get(code) {

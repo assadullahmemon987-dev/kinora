@@ -17,6 +17,7 @@ services:
       LIVEKIT_URL: wss://${LIVEKIT_DOMAIN}
       PORT: 3000
       CLASSES_FILE: /data/classes.json
+      TEACHERS_FILE: /data/teachers.json
       FILES_DIR: /data/files
     volumes:
       - kinora_data:/data
