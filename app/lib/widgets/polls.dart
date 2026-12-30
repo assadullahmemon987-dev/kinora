@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../services/class_tools.dart';
 import '../theme.dart';
+import '../services/i18n.dart';
 
 /// Teacher and co-teachers: write a poll or quiz question.
 Future<void> showNewPoll(BuildContext context, ClassTools tools) =>
@@ -37,9 +38,9 @@ class _NewPollState extends State<_NewPoll> {
     // Keep the right answer pointing at the same option after empty ones are dropped.
     final filled = [for (var i = 0; i < _options.length; i++) if (_options[i].text.trim().isNotEmpty) i];
     final correct = _quiz && _correct != null ? filled.indexOf(_correct!) : null;
-    if (_question.text.trim().isEmpty) return setState(() => _error = 'Write a question.');
-    if (filled.length < 2) return setState(() => _error = 'Write at least two answers.');
-    if (_quiz && (correct == null || correct < 0)) return setState(() => _error = 'Tap the circle next to the right answer.');
+    if (_question.text.trim().isEmpty) return setState(() => _error = tr('Write a question.'));
+    if (filled.length < 2) return setState(() => _error = tr('Write at least two answers.'));
+    if (_quiz && (correct == null || correct < 0)) return setState(() => _error = tr('Tap the circle next to the right answer.'));
     widget.tools.startPoll(_question.text.trim(), [for (final i in filled) _options[i].text.trim()],
         multi: !_quiz && _multi, correct: correct);
     Navigator.pop(context);
@@ -47,25 +48,25 @@ class _NewPollState extends State<_NewPoll> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-        title: const Text('Ask the class'),
+        title: Text(tr('Ask the class')),
         content: SizedBox(
           width: 440,
           child: SingleChildScrollView(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
               SegmentedButton<bool>(
-                segments: const [
-                  ButtonSegment(value: false, label: Text('Poll')),
-                  ButtonSegment(value: true, label: Text('Quiz')),
+                segments: [
+                  ButtonSegment(value: false, label: Text(tr('Poll'))),
+                  ButtonSegment(value: true, label: Text(tr('Quiz'))),
                 ],
                 selected: {_quiz},
                 onSelectionChanged: (v) => setState(() => _quiz = v.first),
               ),
               const SizedBox(height: 14),
-              TextField(controller: _question, maxLength: 300, maxLines: null, decoration: const InputDecoration(labelText: 'Question')),
+              TextField(controller: _question, maxLength: 300, maxLines: null, decoration: InputDecoration(labelText: tr('Question'))),
               Wrap(spacing: 8, children: [
                 ActionChip(label: const Text('A B C D'), onPressed: () => _preset(['A', 'B', 'C', 'D'])),
-                ActionChip(label: const Text('Yes / No'), onPressed: () => _preset(['Yes', 'No'])),
-                ActionChip(label: const Text('True / False'), onPressed: () => _preset(['True', 'False'])),
+                ActionChip(label: Text(tr('Yes / No')), onPressed: () => _preset([tr('Yes'), tr('No')])),
+                ActionChip(label: Text(tr('True / False')), onPressed: () => _preset([tr('True'), tr('False')])),
               ]),
               for (var i = 0; i < _options.length; i++)
                 Padding(
@@ -73,19 +74,19 @@ class _NewPollState extends State<_NewPoll> {
                   child: Row(children: [
                     if (_quiz)
                       IconButton(
-                        tooltip: 'Right answer',
+                        tooltip: tr('Right answer'),
                         icon: Icon(_correct == i ? Icons.check_circle : Icons.circle_outlined, color: _correct == i ? Colors.green : null),
                         onPressed: () => setState(() => _correct = i),
                       ),
                     Expanded(
                       child: TextField(
                         controller: _options[i],
-                        decoration: InputDecoration(labelText: 'Answer ${i + 1}', isDense: true),
+                        decoration: InputDecoration(labelText: tr('Answer {0}', [i + 1]), isDense: true),
                       ),
                     ),
                     if (_options.length > 2)
                       IconButton(
-                        tooltip: 'Remove answer',
+                        tooltip: tr('Remove answer'),
                         icon: const Icon(Icons.close),
                         onPressed: () => setState(() {
                           _options.removeAt(i);
@@ -98,12 +99,12 @@ class _NewPollState extends State<_NewPoll> {
                 TextButton.icon(
                   onPressed: () => setState(() => _options.add(TextEditingController())),
                   icon: const Icon(Icons.add),
-                  label: const Text('Add answer'),
+                  label: Text(tr('Add answer')),
                 ),
               if (!_quiz)
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Students may choose more than one'),
+                  title: Text(tr('Students may choose more than one')),
                   value: _multi,
                   onChanged: (v) => setState(() => _multi = v),
                 ),
@@ -112,8 +113,8 @@ class _NewPollState extends State<_NewPoll> {
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-          FilledButton(onPressed: _start, child: const Text('Start')),
+          TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Cancel'))),
+          FilledButton(onPressed: _start, child: Text(tr('Start'))),
         ],
       );
 }
@@ -170,24 +171,24 @@ class _PollCardState extends State<PollCard> {
           if (canVote)
             FilledButton(
               onPressed: _picked.isEmpty ? null : () => widget.tools.vote(p, _picked.toList(), widget.tools.pollOwner[p.id]!),
-              child: const Text('Send answer'),
+              child: Text(tr('Send answer')),
             )
           else if (p.mine) ...[
-            Text('${p.votes.length} of ${widget.voters} answered'),
+            Text(tr('{0} of {1} answered', [p.votes.length, widget.voters])),
             if (p.open)
               Wrap(spacing: 8, children: [
-                TextButton(onPressed: () => widget.tools.endPoll(p, share: false), child: const Text('End')),
-                FilledButton(onPressed: () => widget.tools.endPoll(p, share: true), child: const Text('End and share results')),
+                TextButton(onPressed: () => widget.tools.endPoll(p, share: false), child: Text(tr('End'))),
+                FilledButton(onPressed: () => widget.tools.endPoll(p, share: true), child: Text(tr('End and share results'))),
               ])
             else if (p.sharedCounts == null)
-              TextButton(onPressed: () => widget.tools.endPoll(p, share: true), child: const Text('Share results with the class')),
-            if (p.votes.isNotEmpty) TextButton(onPressed: _showVotes, child: const Text('Who answered what')),
+              TextButton(onPressed: () => widget.tools.endPoll(p, share: true), child: Text(tr('Share results with the class'))),
+            if (p.votes.isNotEmpty) TextButton(onPressed: _showVotes, child: Text(tr('Who answered what'))),
           ] else
             Text(p.sharedCounts != null
-                ? '$total answered'
+                ? tr('{0} answered', [total])
                 : p.myVote != null
-                    ? 'Answer sent.'
-                    : 'This question is closed.'),
+                    ? tr('Answer sent.')
+                    : tr('This question is closed.')),
         ]),
       ),
     );
@@ -202,7 +203,7 @@ class _PollCardState extends State<PollCard> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           if (right) const Padding(padding: EdgeInsets.only(right: 6), child: Icon(Icons.check_circle, size: 18, color: Colors.green)),
-          Expanded(child: Text(mine ? '${p.options[i]} (your answer)' : p.options[i], style: TextStyle(fontWeight: mine || right ? FontWeight.w700 : null))),
+          Expanded(child: Text(mine ? tr('{0} (your answer)', [p.options[i]]) : p.options[i], style: TextStyle(fontWeight: mine || right ? FontWeight.w700 : null))),
           if (counts != null) Text('${counts[i]} (${(share * 100).round()}%)'),
         ]),
         if (counts != null)
@@ -230,12 +231,12 @@ class _PollCardState extends State<PollCard> {
                     ? null
                     : Icon(v.value.contains(p.correct) ? Icons.check_circle : Icons.cancel,
                         color: v.value.contains(p.correct) ? Colors.green : KinoraColors.coral),
-                title: Text(widget.names[v.key] ?? 'Left the class'),
+                title: Text(widget.names[v.key] ?? tr('Left the class')),
                 subtitle: Text(v.value.map((i) => p.options[i]).join(', ')),
               ),
           ]),
         ),
-        actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
+        actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('Close')))],
       ),
     );
   }

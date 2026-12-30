@@ -2,6 +2,7 @@ import 'dart:ui' show PointMode;
 import 'package:flutter/material.dart';
 import '../services/board.dart';
 import '../theme.dart';
+import '../services/i18n.dart';
 
 /// The drawing layer: shows strokes and the laser dot. The teacher, and
 /// students the teacher allows, can draw on it.
@@ -116,10 +117,10 @@ class BoardToolbar extends StatelessWidget {
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                tool(BoardTool.pen, Icons.edit, 'Pen'),
-                tool(BoardTool.highlighter, Icons.highlight, 'Highlighter'),
-                tool(BoardTool.eraser, Icons.auto_fix_normal, board.isTeacher ? 'Eraser (touch a line to remove it)' : 'Eraser (removes your own lines)'),
-                if (board.isTeacher) tool(BoardTool.laser, Icons.my_location, 'Laser pointer'),
+                tool(BoardTool.pen, Icons.edit, tr('Pen')),
+                tool(BoardTool.highlighter, Icons.highlight, tr('Highlighter')),
+                tool(BoardTool.eraser, Icons.auto_fix_normal, board.isTeacher ? tr('Eraser (touch a line to remove it)') : tr('Eraser (removes your own lines)')),
+                if (board.isTeacher) tool(BoardTool.laser, Icons.my_location, tr('Laser pointer')),
                 const SizedBox(width: 6),
                 if (board.tool == BoardTool.pen || board.tool == BoardTool.highlighter)
                   for (final c in colors)
@@ -138,25 +139,25 @@ class BoardToolbar extends StatelessWidget {
                     ),
                 if (board.tool == BoardTool.pen)
                   PopupMenuButton<double>(
-                    tooltip: 'Pen size',
+                    tooltip: tr('Pen size'),
                     icon: const Icon(Icons.line_weight, color: Colors.white),
                     onSelected: board.setPenSize,
-                    itemBuilder: (_) => const [
-                      PopupMenuItem(value: 0.0025, child: Text('Thin')),
-                      PopupMenuItem(value: 0.004, child: Text('Medium')),
-                      PopupMenuItem(value: 0.008, child: Text('Thick')),
+                    itemBuilder: (_) => [
+                      PopupMenuItem(value: 0.0025, child: Text(tr('Thin'))),
+                      PopupMenuItem(value: 0.004, child: Text(tr('Medium'))),
+                      PopupMenuItem(value: 0.008, child: Text(tr('Thick'))),
                     ],
                   ),
                 const SizedBox(width: 6),
-                IconButton(tooltip: 'Undo', color: Colors.white, icon: const Icon(Icons.undo), onPressed: board.undo),
-                if (board.isTeacher) IconButton(tooltip: 'Clear all', color: Colors.white, icon: const Icon(Icons.delete_sweep), onPressed: board.clear),
+                IconButton(tooltip: tr('Undo'), color: Colors.white, icon: const Icon(Icons.undo), onPressed: board.undo),
+                if (board.isTeacher) IconButton(tooltip: tr('Clear all'), color: Colors.white, icon: const Icon(Icons.delete_sweep), onPressed: board.clear),
                 if (board.isTeacher) IconButton(
-                  tooltip: board.whiteboard ? 'Back to screen' : 'Whiteboard',
+                  tooltip: board.whiteboard ? tr('Back to screen') : tr('Whiteboard'),
                   color: Colors.white,
                   icon: Icon(board.whiteboard ? Icons.desktop_windows : Icons.developer_board),
                   onPressed: () => board.setWhiteboard(!board.whiteboard),
                 ),
-                IconButton(tooltip: 'Close tools', color: Colors.white, icon: const Icon(Icons.close), onPressed: board.toggleAnnotating),
+                IconButton(tooltip: tr('Close tools'), color: Colors.white, icon: const Icon(Icons.close), onPressed: board.toggleAnnotating),
               ]),
             ),
           ),

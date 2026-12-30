@@ -37,7 +37,20 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos
       - run: flutter test
-      - run: flutter build apk --release
+      - name: Get the permanent signing key
+        # The secret is one line: password:base64-of-the-key-file. Pull requests build with a throwaway key.
+        env:
+          KEY: ${{ secrets.KINORA_ANDROID_KEY }}
+        run: |
+          if [ -n "$KEY" ]; then
+            printf 'password=%s\n' "${KEY%%:*}" > android/key.properties
+            printf '%s' "${KEY#*:}" | base64 -d > android/kinora.p12
+          elif [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            echo "::error::Add the KINORA_ANDROID_KEY secret first (see README.md). Without it, phones cannot update the app."
+            exit 1
+          fi
+      # A higher build number tells Android that this is an update.
+      - run: flutter build apk --release --build-name=0.1.${{ github.run_number }} --build-number=${{ github.run_number }}
       - uses: actions/upload-artifact@v4
         with:
           name: Kinora-Android-APK
@@ -54,7 +67,7 @@ jobs:
         with:
           channel: stable
       - run: flutter pub get
-      - run: flutter build windows --release
+      - run: flutter build windows --release --build-name=0.1.${{ github.run_number }} --build-number=${{ github.run_number }}
       - uses: actions/upload-artifact@v4
         with:
           name: Kinora-Windows

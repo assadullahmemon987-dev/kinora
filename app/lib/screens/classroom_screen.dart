@@ -6,6 +6,7 @@ import 'package:livekit_client/livekit_client.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../services/api.dart';
+import '../services/i18n.dart';
 import '../services/class_session.dart';
 import '../services/class_tools.dart';
 import '../theme.dart';
@@ -70,7 +71,7 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
     try {
       await s.connect();
     } catch (e) {
-      _error = 'Could not connect to the class video server. Check your internet and try again.\n\n($e)';
+      _error = tr('Could not connect to the class video server. Check your internet and try again.\n\n({0})', [e]);
     }
     if (mounted) setState(() => _connecting = false);
   }
@@ -116,7 +117,7 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
     final room = s.tools.myRoom;
     if (room != _breakoutLeft) _breakoutLeft = null;
     if (room != null && _breakoutOpen == null && _breakoutLeft == null) {
-      _snack('Moving you to breakout room $room...');
+      _snack(tr('Moving you to breakout room {0}...', [room]));
       _enterBreakout(room);
     }
   }
@@ -132,9 +133,9 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
         context: context,
         barrierDismissible: false,
         builder: (ctx) => AlertDialog(
-          title: const Text('Class closed'),
+          title: Text(tr('Class closed')),
           content: Text(ended),
-          actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
+          actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('OK')))],
         ),
       ).then((_) {
         if (mounted) Navigator.of(context).pop();
@@ -155,11 +156,11 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
       showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('Turn on your camera?'),
-          content: const Text('Your teacher asked you to turn on your camera.'),
+          title: Text(tr('Turn on your camera?')),
+          content: Text(tr('Your teacher asked you to turn on your camera.')),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Not now')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Turn on')),
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Not now'))),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('Turn on'))),
           ],
         ),
       ).then((yes) {
@@ -191,7 +192,7 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
       if (isWindowsApp) {
         final source = await showDialog<rtc.DesktopCapturerSource>(
           context: context,
-          builder: (_) => ScreenSelectDialog(titleText: 'Choose what to share with the class'),
+          builder: (_) => ScreenSelectDialog(titleText: tr('Choose what to share with the class')),
         );
         if (source == null) return;
         await s.startScreenShare(sourceId: source.id);
@@ -199,7 +200,7 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
         await s.startScreenShare();
       }
     } catch (e) {
-      _snack('Screen sharing could not start: $e');
+      _snack(tr('Screen sharing could not start: {0}', [e]));
     }
   }
 
@@ -211,9 +212,9 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
     if (picked.isEmpty) return;
     final f = picked.first;
     if ((await f.length() ?? 0) > 25 * 1024 * 1024) {
-      return _snack('Files over 25 MB: upload to Google Drive and use "Share link" instead.');
+      return _snack(tr('Files over 25 MB: upload to Google Drive and use "Share link" instead.'));
     }
-    _snack('Sharing ${f.name}...');
+    _snack(tr('Sharing {0}...', [f.name]));
     try {
       await s.shareFile(f.name, await f.readAsBytes());
       setState(() => _panel = _Panel.files);
@@ -228,23 +229,23 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Share a link'),
+        title: Text(tr('Share a link')),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Text('Paste a Google Drive link (set to "Anyone with the link") or any web link.'),
+          Text(tr('Paste a Google Drive link (set to "Anyone with the link") or any web link.')),
           const SizedBox(height: 12),
-          TextField(controller: url, decoration: const InputDecoration(labelText: 'Link')),
+          TextField(controller: url, decoration: InputDecoration(labelText: tr('Link'))),
           const SizedBox(height: 12),
-          TextField(controller: name, decoration: const InputDecoration(labelText: 'Title, e.g. Lesson 3 slides')),
+          TextField(controller: name, decoration: InputDecoration(labelText: tr('Title, e.g. Lesson 3 slides'))),
         ]),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Share')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Cancel'))),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('Share'))),
         ],
       ),
     );
     if (ok != true) return;
     final u = url.text.trim();
-    if (!u.startsWith('https://')) return _snack('The link must start with https://');
+    if (!u.startsWith('https://')) return _snack(tr('The link must start with https://'));
     await s.shareLink(name.text.trim().isEmpty ? u : name.text.trim(), u);
     setState(() => _panel = _Panel.files);
   }
@@ -254,19 +255,19 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
     final go = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Record this class'),
+        title: Text(tr('Record this class')),
         content: Text(!isAndroidApp
-            ? 'Students will see a "Recording" badge.\n\n'
+            ? tr('Students will see a "Recording" badge.\n\n'
                 'To record on this PC, start your recorder now:\n'
                 '- Free OBS Studio: click Start Recording, or\n'
                 '- Windows Game Bar: press Win + Alt + R (set its maximum recording length above 2 hours in Settings > Gaming > Captures).\n\n'
-                'Tip: set your recorder to save into your Google Drive folder (Google Drive for desktop) so recordings upload automatically. Then use "Share link" to send the link to students.'
-            : 'Students will see a "Recording" badge.\n\n'
+                'Tip: set your recorder to save into your Google Drive folder (Google Drive for desktop) so recordings upload automatically. Then use "Share link" to send the link to students.')
+            : tr('Students will see a "Recording" badge.\n\n'
                 'Swipe down and tap Screen recorder in quick settings to record. '
-                'Choose to record media sound so the class audio is included.'),
+                'Choose to record media sound so the class audio is included.')),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Show badge')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Cancel'))),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('Show badge'))),
         ],
       ),
     );
@@ -278,15 +279,15 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
       final end = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('Leave the class?'),
-          content: const Text('If you only leave, students stay in the class and you can come back.'),
+          title: Text(tr('Leave the class?')),
+          content: Text(tr('If you only leave, students stay in the class and you can come back.')),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-            OutlinedButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Only leave')),
+            TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('Cancel'))),
+            OutlinedButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Only leave'))),
             FilledButton(
               style: FilledButton.styleFrom(backgroundColor: KinoraColors.coral),
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('End for everyone'),
+              child: Text(tr('End for everyone')),
             ),
           ],
         ),
@@ -316,9 +317,9 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
   Future<void> _pickTimer() async {
     final minutes = await showDialog<int>(
       context: context,
-      builder: (ctx) => SimpleDialog(title: const Text('Timer for the class'), children: [
+      builder: (ctx) => SimpleDialog(title: Text(tr('Timer for the class')), children: [
         for (final m in const [1, 2, 3, 5, 10, 15, 20, 30, 45])
-          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, m), child: Text(m == 1 ? '1 minute' : '$m minutes')),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, m), child: Text(m == 1 ? tr('1 minute') : tr('{0} minutes', [m]))),
       ]),
     );
     if (minutes != null) s.tools.startTimer(Duration(minutes: minutes));
@@ -340,21 +341,21 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
             }
 
             return ListView(shrinkWrap: true, padding: const EdgeInsets.symmetric(vertical: 12), children: [
-              ListTile(leading: const Icon(Icons.poll_outlined), title: const Text('Poll or quiz'), onTap: () => then(() => showNewPoll(context, t))),
+              ListTile(leading: const Icon(Icons.poll_outlined), title: Text(tr('Poll or quiz')), onTap: () => then(() => showNewPoll(context, t))),
               ListTile(
                 leading: const Icon(Icons.groups_2_outlined),
-                title: const Text('Breakout rooms'),
-                subtitle: Text(t.breakoutRooms > 0 ? '${t.breakoutRooms} rooms open' : 'Split the class into small groups'),
+                title: Text(tr('Breakout rooms')),
+                subtitle: Text(t.breakoutRooms > 0 ? tr('{0} rooms open', [t.breakoutRooms]) : tr('Split the class into small groups')),
                 onTap: () => then(() => showBreakoutDialog(context, s, onVisit: _enterBreakout)),
               ),
               ListTile(
                 leading: const Icon(Icons.timer_outlined),
-                title: Text(t.timerEnd == null ? 'Start a timer' : 'Stop the timer'),
+                title: Text(t.timerEnd == null ? tr('Start a timer') : tr('Stop the timer')),
                 onTap: () => then(t.timerEnd == null ? _pickTimer : t.stopTimer),
               ),
               ListTile(
                 leading: const Icon(Icons.back_hand_outlined),
-                title: const Text('Lower all hands and clear answers'),
+                title: Text(tr('Lower all hands and clear answers')),
                 enabled: s.raisedHands.isNotEmpty || t.feedback.isNotEmpty,
                 onTap: () {
                   s.lowerAllHands();
@@ -364,34 +365,34 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
               const Divider(),
               SwitchListTile(
                 secondary: const Icon(Icons.door_front_door_outlined),
-                title: const Text('Waiting room'),
-                subtitle: const Text('Students wait until you let them in'),
+                title: Text(tr('Waiting room')),
+                subtitle: Text(tr('Students wait until you let them in')),
                 value: s.live?.waitingRoom ?? false,
                 onChanged: (v) => _try(() => s.setWaitingRoom(v)),
               ),
               SwitchListTile(
                 secondary: const Icon(Icons.lock_outline),
-                title: const Text('Lock the class'),
-                subtitle: const Text('No more students can join'),
+                title: Text(tr('Lock the class')),
+                subtitle: Text(tr('No more students can join')),
                 value: s.live?.locked ?? false,
                 onChanged: (v) => _try(() => s.setLocked(v)),
               ),
               SwitchListTile(
                 secondary: const Icon(Icons.center_focus_strong_outlined),
-                title: const Text('Focus mode'),
-                subtitle: const Text('Students see only you, not each other'),
+                title: Text(tr('Focus mode')),
+                subtitle: Text(tr('Students see only you, not each other')),
                 value: t.focus,
                 onChanged: (v) => t.update(() => t.focus = v),
               ),
               ListTile(
                 leading: const Icon(Icons.forum_outlined),
-                title: const Text('Students can chat with'),
+                title: Text(tr('Students can chat with')),
                 trailing: DropdownButton<ChatMode>(
                   value: t.chatMode,
-                  items: const [
-                    DropdownMenuItem(value: ChatMode.everyone, child: Text('Everyone')),
-                    DropdownMenuItem(value: ChatMode.teacherOnly, child: Text('Only the teacher')),
-                    DropdownMenuItem(value: ChatMode.off, child: Text('Nobody')),
+                  items: [
+                    DropdownMenuItem(value: ChatMode.everyone, child: Text(tr('Everyone'))),
+                    DropdownMenuItem(value: ChatMode.teacherOnly, child: Text(tr('Only the teacher'))),
+                    DropdownMenuItem(value: ChatMode.off, child: Text(tr('Nobody'))),
                   ],
                   onChanged: (v) => t.update(() => t.chatMode = v!),
                 ),
@@ -420,7 +421,7 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
       appBar: AppBar(
         backgroundColor: KinoraColors.teal,
         foregroundColor: Colors.white,
-        title: Text(widget.info.title),
+        title: Text(trMessage(widget.info.title)),
         actions: [
           if (s.tools.timerEnd != null)
             Padding(
@@ -428,28 +429,28 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
               child: ClassTimer(end: s.tools.timerEnd!, onStop: s.isStaff ? s.tools.stopTimer : null),
             ),
           if (s.live?.locked ?? false)
-            const Padding(padding: EdgeInsets.only(right: 8), child: Tooltip(message: 'The class is locked', child: Icon(Icons.lock))),
+            Padding(padding: EdgeInsets.only(right: 8), child: Tooltip(message: tr('The class is locked'), child: Icon(Icons.lock))),
           if (s.recording)
             Container(
               margin: const EdgeInsets.only(right: 8),
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(color: KinoraColors.coral, borderRadius: BorderRadius.circular(20)),
-              child: const Row(children: [
+              child: Row(children: [
                 Icon(Icons.fiber_manual_record, size: 14, color: Colors.white),
                 SizedBox(width: 4),
-                Text('Recording', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                Text(tr('Recording'), style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
               ]),
             ),
           if (widget.info.isTeacher)
             IconButton(
-              tooltip: 'Invite link',
+              tooltip: tr('Invite link'),
               icon: const Icon(Icons.share),
               onPressed: () => showInviteDialog(context, widget.info.title, widget.info.code),
             ),
           Center(
             child: Padding(
               padding: const EdgeInsets.only(right: 16),
-              child: Text('Code ${widget.info.code}', style: const TextStyle(color: Colors.white70)),
+              child: Text(tr('Code {0}', [widget.info.code]), style: const TextStyle(color: Colors.white70)),
             ),
           ),
         ],
@@ -474,7 +475,7 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
                     MaterialBanner(
                       leading: const Icon(Icons.campaign),
                       content: Text(s.announcement!),
-                      actions: [TextButton(onPressed: () => setState(() => s.announcement = null), child: const Text('OK'))],
+                      actions: [TextButton(onPressed: () => setState(() => s.announcement = null), child: Text(tr('OK')))],
                     ),
                   Expanded(
                     child: wide
@@ -547,7 +548,7 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
       ]);
     }
     final studentCams = <MapEntry<String, VideoTrack>>[
-      if (!s.isTeacher && cameraOf(s.me) != null) MapEntry('Me', cameraOf(s.me)!),
+      if (!s.isTeacher && cameraOf(s.me) != null) MapEntry(tr('Me'), cameraOf(s.me)!),
       for (final p in s.students)
         if (_maySee(p) && cameraOf(p) != null) MapEntry(p.name, cameraOf(p)!),
     ];
@@ -568,10 +569,10 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
                   : Center(
                       child: Text(
                           t == null
-                              ? 'Waiting for the teacher to join...'
+                              ? tr('Waiting for the teacher to join...')
                               : s.lowData
-                                  ? 'Camera videos are hidden to save data'
-                                  : 'The teacher\'s camera is off',
+                                  ? tr('Camera videos are hidden to save data')
+                                  : tr('The teacher\'s camera is off'),
                           style: const TextStyle(color: Colors.white70, fontSize: 18)),
                     ),
             ),
@@ -585,10 +586,10 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
           color: Colors.black54,
           borderRadius: BorderRadius.circular(12),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            IconButton(tooltip: 'Zoom in', color: Colors.white, icon: const Icon(Icons.zoom_in), onPressed: () => _zoomBy(1.25)),
-            IconButton(tooltip: 'Zoom out', color: Colors.white, icon: const Icon(Icons.zoom_out), onPressed: () => _zoomBy(0.8)),
+            IconButton(tooltip: tr('Zoom in'), color: Colors.white, icon: const Icon(Icons.zoom_in), onPressed: () => _zoomBy(1.25)),
+            IconButton(tooltip: tr('Zoom out'), color: Colors.white, icon: const Icon(Icons.zoom_out), onPressed: () => _zoomBy(0.8)),
             IconButton(
-                tooltip: 'Fit to screen',
+                tooltip: tr('Fit to screen'),
                 color: Colors.white,
                 icon: const Icon(Icons.fit_screen),
                 onPressed: () => _zoom.value = Matrix4.identity()),
@@ -598,7 +599,7 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
       if (s.board.drawing)
         Positioned(top: 8, left: 0, right: 70, child: Center(child: BoardToolbar(board: s.board))),
       if (screen != null && camera != null)
-        Positioned(right: 12, bottom: 12, width: 220, height: 124, child: _tile(camera, chosen != null && camera == cameraOf(chosen) ? chosen.name : t?.name ?? 'Teacher')),
+        Positioned(right: 12, bottom: 12, width: 220, height: 124, child: _tile(camera, chosen != null && camera == cameraOf(chosen) ? chosen.name : t?.name ?? tr('Teacher'))),
       if (studentCams.isNotEmpty)
         Positioned(
           left: 12,
@@ -624,7 +625,7 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
           top: 12,
           child: ActionChip(
             avatar: const Icon(Icons.push_pin, size: 16),
-            label: Text('Unpin ${_byIdentity(_pinned)!.name}'),
+            label: Text(tr('Unpin {0}', [_byIdentity(_pinned)!.name])),
             onPressed: () => setState(() => _pinned = null),
           ),
         ),
@@ -647,10 +648,10 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
   void _studentWhiteboard() {
     if (!s.board.canDraw) {
       return _snack(s.board.whiteboard
-          ? 'You can watch the whiteboard. Raise your hand and the teacher can let you draw.'
-          : 'The whiteboard shows here when the teacher opens it. Raise your hand to ask to draw.');
+          ? tr('You can watch the whiteboard. Raise your hand and the teacher can let you draw.')
+          : tr('The whiteboard shows here when the teacher opens it. Raise your hand to ask to draw.'));
     }
-    if (!s.board.whiteboard) return _snack('The teacher has closed the whiteboard. You can draw when it opens again.');
+    if (!s.board.whiteboard) return _snack(tr('The teacher has closed the whiteboard. You can draw when it opens again.'));
     s.board.toggleAnnotating();
   }
 
@@ -659,54 +660,54 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
     final micOn = me?.isMicrophoneEnabled() ?? false;
     final camOn = me?.isCameraEnabled() ?? false;
     final buttons = <Widget>[
-      _btn(micOn ? Icons.mic : Icons.mic_off, micOn ? 'Mute' : 'Unmute',
-          s.canSpeak ? s.toggleMic : () => _snack('Raise your hand and the teacher can let you speak.'),
+      _btn(micOn ? Icons.mic : Icons.mic_off, micOn ? tr('Mute') : tr('Unmute'),
+          s.canSpeak ? s.toggleMic : () => _snack(tr('Raise your hand and the teacher can let you speak.')),
           active: micOn, disabled: !s.canSpeak),
-      _btn(camOn ? Icons.videocam : Icons.videocam_off, camOn ? 'Stop video' : 'Start video',
-          s.canSpeak ? s.toggleCamera : () => _snack('Raise your hand and the teacher can let you turn on your camera.'),
+      _btn(camOn ? Icons.videocam : Icons.videocam_off, camOn ? tr('Stop video') : tr('Start video'),
+          s.canSpeak ? s.toggleCamera : () => _snack(tr('Raise your hand and the teacher can let you turn on your camera.')),
           active: camOn, disabled: !s.canSpeak),
-      if (!s.isStaff) _btn(Icons.back_hand, s.handUp ? 'Lower hand' : 'Raise hand', s.toggleHand, active: s.handUp),
+      if (!s.isStaff) _btn(Icons.back_hand, s.handUp ? tr('Lower hand') : tr('Raise hand'), s.toggleHand, active: s.handUp),
       if (!wide)
-        _btn(Icons.forum_outlined, s.unread + (s.live?.waiting.length ?? 0) > 0 ? 'Chat & more •' : 'Chat & more', _openPanelSheet),
+        _btn(Icons.forum_outlined, s.unread + (s.live?.waiting.length ?? 0) > 0 ? tr('Chat & more •') : tr('Chat & more'), _openPanelSheet),
       if (!s.isStaff && s.tools.myRoom != null)
-        _btn(Icons.groups_2, 'Join room ${s.tools.myRoom}', () => _enterBreakout(s.tools.myRoom!), active: true),
+        _btn(Icons.groups_2, tr('Join room {0}', [s.tools.myRoom]), () => _enterBreakout(s.tools.myRoom!), active: true),
       if (!s.isTeacher)
-        _btn(Icons.developer_board, s.board.drawing ? 'Hide pens' : 'Whiteboard', _studentWhiteboard,
+        _btn(Icons.developer_board, s.board.drawing ? tr('Hide pens') : tr('Whiteboard'), _studentWhiteboard,
             active: s.board.drawing, disabled: !s.board.canDraw),
-      if (s.isStaff) _btn(Icons.construction, 'Class tools', _openTools, active: s.tools.breakoutRooms > 0),
-      _btn(Icons.add_reaction_outlined, 'React', () => showReactionPicker(context, s.tools)),
-      _btn(_gallery ? Icons.person : Icons.grid_view, _gallery ? 'Speaker view' : 'Gallery view',
+      if (s.isStaff) _btn(Icons.construction, tr('Class tools'), _openTools, active: s.tools.breakoutRooms > 0),
+      _btn(Icons.add_reaction_outlined, tr('React'), () => showReactionPicker(context, s.tools)),
+      _btn(_gallery ? Icons.person : Icons.grid_view, _gallery ? tr('Speaker view') : tr('Gallery view'),
           () => setState(() => _gallery = !_gallery), active: _gallery),
       if (!s.isStaff && s.canShare) ...[
         if (canShareScreen)
-          _btn(Icons.present_to_all, s.isSharingScreen ? 'Stop share' : 'Share screen', _toggleScreenShare,
+          _btn(Icons.present_to_all, s.isSharingScreen ? tr('Stop share') : tr('Share screen'), _toggleScreenShare,
               active: s.isSharingScreen),
-        _btn(Icons.attach_file, 'Share file', _shareFile),
+        _btn(Icons.attach_file, tr('Share file'), _shareFile),
       ],
       if (s.isTeacher) ...[
-        _btn(Icons.draw, s.board.annotating ? 'Hide pens' : 'Draw', s.board.toggleAnnotating, active: s.board.annotating),
-        _btn(Icons.developer_board, s.board.whiteboard ? 'Close board' : 'Whiteboard',
+        _btn(Icons.draw, s.board.annotating ? tr('Hide pens') : tr('Draw'), s.board.toggleAnnotating, active: s.board.annotating),
+        _btn(Icons.developer_board, s.board.whiteboard ? tr('Close board') : tr('Whiteboard'),
             () => s.board.setWhiteboard(!s.board.whiteboard), active: s.board.whiteboard),
         _btn(s.board.allMayDraw ? Icons.edit : Icons.edit_off,
-            s.board.allMayDraw ? 'Student draw: on' : 'Student draw: off', () => s.board.setAllMayDraw(!s.board.allMayDraw),
+            s.board.allMayDraw ? tr('Student draw: on') : tr('Student draw: off'), () => s.board.setAllMayDraw(!s.board.allMayDraw),
             active: s.board.allMayDraw),
         _btn(s.studentsMayShare ? Icons.screen_share : Icons.stop_screen_share,
-            s.studentsMayShare ? 'Student share: on' : 'Student share: off', () => s.setStudentsMayShare(!s.studentsMayShare),
+            s.studentsMayShare ? tr('Student share: on') : tr('Student share: off'), () => s.setStudentsMayShare(!s.studentsMayShare),
             active: s.studentsMayShare),
       ],
       if (s.isStaff) ...[
         if (canShareScreen)
-          _btn(Icons.present_to_all, s.isSharingScreen ? 'Stop share' : 'Share screen', _toggleScreenShare,
+          _btn(Icons.present_to_all, s.isSharingScreen ? tr('Stop share') : tr('Share screen'), _toggleScreenShare,
             active: s.isSharingScreen),
-        _btn(Icons.attach_file, 'Share file', _shareFile),
-        _btn(Icons.add_link, 'Share link', _shareLink),
-        _btn(Icons.volume_off, 'Mute all', s.muteAll),
+        _btn(Icons.attach_file, tr('Share file'), _shareFile),
+        _btn(Icons.add_link, tr('Share link'), _shareLink),
+        _btn(Icons.volume_off, tr('Mute all'), s.muteAll),
         _btn(s.studentsMayUnmute ? Icons.record_voice_over : Icons.voice_over_off,
-            s.studentsMayUnmute ? 'Unmute: on' : 'Unmute: off', () => s.setStudentsMayUnmute(!s.studentsMayUnmute),
+            s.studentsMayUnmute ? tr('Unmute: on') : tr('Unmute: off'), () => s.setStudentsMayUnmute(!s.studentsMayUnmute),
             active: s.studentsMayUnmute),
-        _btn(Icons.fiber_manual_record, s.recording ? 'Stop rec.' : 'Record', _toggleRecording, active: s.recording),
+        _btn(Icons.fiber_manual_record, s.recording ? tr('Stop rec.') : tr('Record'), _toggleRecording, active: s.recording),
       ],
-      _btn(Icons.tune, 'Settings', () => showDeviceSettings(context, s)),
+      _btn(Icons.tune, tr('Settings'), () => showDeviceSettings(context, s)),
     ];
     return Container(
       color: Colors.black,
@@ -714,7 +715,7 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
       child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
         Flexible(child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: buttons))),
         // Always in sight, however many buttons there are.
-        _btn(Icons.call_end, 'Leave', _leave, danger: true),
+        _btn(Icons.call_end, tr('Leave'), _leave, danger: true),
       ]),
     );
   }
@@ -764,17 +765,17 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
               expandedInsets: EdgeInsets.zero,
               style: SegmentedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 4), textStyle: const TextStyle(fontSize: 13)),
               segments: [
-                ButtonSegment(value: _Panel.chat, label: Text(s.unread > 0 ? 'Chat ${s.unread}' : 'Chat')),
-                ButtonSegment(value: _Panel.files, label: Text(s.files.isEmpty ? 'Files' : 'Files ${s.files.length}')),
+                ButtonSegment(value: _Panel.chat, label: Text(s.unread > 0 ? tr('Chat {0}', [s.unread]) : tr('Chat'))),
+                ButtonSegment(value: _Panel.files, label: Text(s.files.isEmpty ? tr('Files') : tr('Files {0}', [s.files.length]))),
                 ButtonSegment(
                   value: _Panel.people,
                   label: Text([
-                    'People',
+                    tr('People'),
                     if (s.raisedHands.isNotEmpty) '✋${s.raisedHands.length}',
                     if (s.live?.waiting.isNotEmpty ?? false) '⏳${s.live!.waiting.length}',
                   ].join(' ')),
                 ),
-                const ButtonSegment(value: _Panel.polls, label: Text('Polls')),
+                ButtonSegment(value: _Panel.polls, label: Text(tr('Polls'))),
               ],
               selected: {_panel},
               onSelectionChanged: (v) {
@@ -812,8 +813,8 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
                     text: m.to == null
                         ? '${m.from}: '
                         : m.mine
-                            ? 'Me to ${m.to} (private): '
-                            : '${m.from} to me (private): ',
+                            ? tr('Me to {0} (private): ', [m.to])
+                            : tr('{0} to me (private): ', [m.from]),
                     style: TextStyle(fontWeight: FontWeight.w700, color: m.mine ? KinoraColors.coral : KinoraColors.tealLight),
                   ),
                   TextSpan(text: m.text),
@@ -823,33 +824,33 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
           ),
         ),
         if (!s.isStaff && s.tools.chatMode == ChatMode.off)
-          const Padding(padding: EdgeInsets.all(16), child: Text('The teacher turned chat off.'))
+          Padding(padding: EdgeInsets.all(16), child: Text(tr('The teacher turned chat off.')))
         else ...[
           Row(children: [
             const SizedBox(width: 14),
-            const Text('To: '),
+            Text(tr('To: ')),
             Expanded(
               child: DropdownButton<String>(
                 isExpanded: true,
                 underline: const SizedBox.shrink(),
                 value: _chatTarget ?? '',
                 items: [
-                  if (s.isStaff || s.tools.chatMode == ChatMode.everyone) const DropdownMenuItem(value: '', child: Text('Everyone')),
-                  if (!s.isTeacher) const DropdownMenuItem(value: 'staff', child: Text('Teacher (private)')),
+                  if (s.isStaff || s.tools.chatMode == ChatMode.everyone) DropdownMenuItem(value: '', child: Text(tr('Everyone'))),
+                  if (!s.isTeacher) DropdownMenuItem(value: 'staff', child: Text(tr('Teacher (private)'))),
                   if (s.isStaff)
-                    for (final p in s.students) DropdownMenuItem(value: p.identity, child: Text('${p.name} (private)', overflow: TextOverflow.ellipsis)),
+                    for (final p in s.students) DropdownMenuItem(value: p.identity, child: Text(tr('{0} (private)', [p.name]), overflow: TextOverflow.ellipsis)),
                 ],
                 onChanged: (v) => setState(() => _chatTo = v == '' ? null : v),
               ),
             ),
-            IconButton(tooltip: 'Copy the chat', icon: const Icon(Icons.copy, size: 20), onPressed: s.chat.isEmpty ? null : _copyChat),
+            IconButton(tooltip: tr('Copy the chat'), icon: const Icon(Icons.copy, size: 20), onPressed: s.chat.isEmpty ? null : _copyChat),
           ]),
           Padding(
             padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
             child: TextField(
               controller: _chatInput,
               decoration: InputDecoration(
-                hintText: _chatTarget == null ? 'Message everyone' : 'Private message',
+                hintText: _chatTarget == null ? tr('Message everyone') : tr('Private message'),
                 suffixIcon: IconButton(icon: const Icon(Icons.send), onPressed: _sendChat),
               ),
               onSubmitted: (_) => _sendChat(),
@@ -870,7 +871,7 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
       case null:
         s.sendChat(_chatInput.text);
       case 'staff':
-        s.sendChat(_chatInput.text, to: [for (final p in s.staff) p.identity], toName: 'teacher');
+        s.sendChat(_chatInput.text, to: [for (final p in s.staff) p.identity], toName: tr('Teacher'));
       default:
         s.sendChat(_chatInput.text, to: [to], toName: s.room.remoteParticipants[to]?.name);
     }
@@ -880,7 +881,7 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
   void _copyChat() {
     Clipboard.setData(ClipboardData(
         text: s.chat.map((m) => '${m.from}${m.to == null ? '' : ' (private)'}: ${m.text}').join('\n')));
-    _snack('Chat copied. Paste it into a note or message to keep it.');
+    _snack(tr('Chat copied. Paste it into a note or message to keep it.'));
   }
 
   Widget _pollsView() {
@@ -889,10 +890,10 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
       if (s.isStaff)
         Padding(
           padding: const EdgeInsets.all(8),
-          child: FilledButton.icon(onPressed: () => showNewPoll(context, s.tools), icon: const Icon(Icons.add), label: const Text('New poll or quiz')),
+          child: FilledButton.icon(onPressed: () => showNewPoll(context, s.tools), icon: const Icon(Icons.add), label: Text(tr('New poll or quiz'))),
         ),
       if (polls.isEmpty)
-        const Padding(padding: EdgeInsets.all(24), child: Text('Questions from the teacher appear here.', textAlign: TextAlign.center)),
+        Padding(padding: EdgeInsets.all(24), child: Text(tr('Questions from the teacher appear here.'), textAlign: TextAlign.center)),
       for (final p in polls)
         PollCard(
           key: ValueKey(p.id),
@@ -909,7 +910,7 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
-          child: Text(s.isTeacher ? 'Use "Share file" to send a PPT, PDF, Word file or image to the class.' : 'Files your teacher shares appear here.',
+          child: Text(s.isTeacher ? tr('Use "Share file" to send a PPT, PDF, Word file or image to the class.') : tr('Files your teacher shares appear here.'),
               textAlign: TextAlign.center),
         ),
       );
@@ -919,7 +920,7 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
         ListTile(
           leading: Icon(_fileIcon(f.name), color: KinoraColors.teal),
           title: Text(f.name),
-          subtitle: Text(f.size == 0 ? 'Link' : '${(f.size / 1024 / 1024).toStringAsFixed(1)} MB'),
+          subtitle: Text(f.size == 0 ? tr('Link') : tr('{0} MB', [(f.size / 1024 / 1024).toStringAsFixed(1)])),
           trailing: Icon(f.size == 0 ? Icons.open_in_new : Icons.download),
           onTap: () => isImageName(f.name)
               ? Navigator.of(context).push(MaterialPageRoute(builder: (_) => ImageViewer(url: f.url, title: f.name)))
@@ -947,41 +948,41 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
     return ListView(children: [
       if (waiting.isNotEmpty) ...[
         ListTile(
-          title: Text('${waiting.length} in the waiting room', style: const TextStyle(fontWeight: FontWeight.w700)),
-          trailing: TextButton(onPressed: () => _try(s.admit), child: const Text('Let all in')),
+          title: Text(tr('{0} in the waiting room', [waiting.length]), style: const TextStyle(fontWeight: FontWeight.w700)),
+          trailing: TextButton(onPressed: () => _try(s.admit), child: Text(tr('Let all in'))),
         ),
         for (final w in waiting)
           ListTile(
             leading: const Icon(Icons.hourglass_top),
             title: Text(w.value),
             trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-              IconButton(tooltip: 'Do not let in', icon: const Icon(Icons.close), onPressed: () => _try(() => s.removeFromClass(w.key))),
-              IconButton(tooltip: 'Let in', icon: const Icon(Icons.check), onPressed: () => _try(() => s.admit([w.key]))),
+              IconButton(tooltip: tr('Do not let in'), icon: const Icon(Icons.close), onPressed: () => _try(() => s.removeFromClass(w.key))),
+              IconButton(tooltip: tr('Let in'), icon: const Icon(Icons.check), onPressed: () => _try(() => s.admit([w.key]))),
             ]),
           ),
         const Divider(),
       ],
       ListTile(
         leading: const Icon(Icons.school),
-        title: Text(s.teacher?.name ?? 'Teacher (not joined yet)'),
-        subtitle: const Text('Teacher'),
+        title: Text(s.teacher?.name ?? tr('Teacher (not joined yet)')),
+        subtitle: Text(tr('Teacher')),
       ),
-      ListTile(title: Text(s.tools.focus && !s.isStaff ? 'Focus mode is on' : students.length == 1 ? '1 student' : '${students.length} students', style: const TextStyle(fontWeight: FontWeight.w700))),
+      ListTile(title: Text(s.tools.focus && !s.isStaff ? tr('Focus mode is on') : students.length == 1 ? tr('1 student') : tr('{0} students', [students.length]), style: const TextStyle(fontWeight: FontWeight.w700))),
       for (final p in students)
         ListTile(
           leading: Icon(s.raisedHands.contains(p.identity) ? Icons.back_hand : Icons.person_outline,
               color: s.raisedHands.contains(p.identity) ? KinoraColors.coral : null),
           title: Text('${p.name}${s.tools.feedback[p.identity] == null ? '' : ' ${s.tools.feedback[p.identity]}'}'),
           subtitle: Row(children: [
-            if (s.isCoTeacher(p)) const Flexible(child: Text('Co-teacher  ', overflow: TextOverflow.ellipsis)),
-            if (s.tools.roomOf(p.identity) != null) Text('Room ${s.tools.roomOf(p.identity)}  '),
+            if (s.isCoTeacher(p)) Flexible(child: Text('${tr('Co-teacher')}  ', overflow: TextOverflow.ellipsis)),
+            if (s.tools.roomOf(p.identity) != null) Text('${tr('Room {0}', [s.tools.roomOf(p.identity)])}  '),
             Icon(p.isMicrophoneEnabled() ? Icons.mic : Icons.mic_off, size: 16),
             const SizedBox(width: 6),
             Icon(p.isCameraEnabled() ? Icons.videocam : Icons.videocam_off, size: 16),
           ]),
           trailing: !s.isStaff
               ? IconButton(
-                  tooltip: _pinned == p.identity ? 'Unpin' : 'Pin (show large for me)',
+                  tooltip: _pinned == p.identity ? tr('Unpin') : tr('Pin (show large for me)'),
                   icon: Icon(_pinned == p.identity ? Icons.push_pin : Icons.push_pin_outlined),
                   onPressed: () => setState(() => _pinned = _pinned == p.identity ? null : p.identity),
                 )
@@ -989,17 +990,17 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
                   if (s.board.whiteboard)
                     IconButton(
                       visualDensity: VisualDensity.compact,
-                      tooltip: s.board.mayDraw(p.identity) ? 'Stop drawing on the whiteboard' : 'Let draw on the whiteboard',
+                      tooltip: s.board.mayDraw(p.identity) ? tr('Stop drawing on the whiteboard') : tr('Let draw on the whiteboard'),
                       icon: Icon(s.board.mayDraw(p.identity) ? Icons.edit : Icons.edit_off),
                       onPressed: () => s.board.setMayDraw(p.identity, !s.board.mayDraw(p.identity)),
                     ),
                   IconButton(
-                    tooltip: p.isMicrophoneEnabled() ? 'Mute mic' : 'Let speak (turns mic on)',
+                    tooltip: p.isMicrophoneEnabled() ? tr('Mute mic') : tr('Let speak (turns mic on)'),
                     icon: Icon(p.isMicrophoneEnabled() ? Icons.mic_off : Icons.mic),
                     onPressed: () => p.isMicrophoneEnabled() ? s.muteMic(p.identity) : s.invite(p.identity),
                   ),
                   IconButton(
-                    tooltip: p.isCameraEnabled() ? 'Turn camera off' : 'Ask to turn camera on',
+                    tooltip: p.isCameraEnabled() ? tr('Turn camera off') : tr('Ask to turn camera on'),
                     icon: Icon(p.isCameraEnabled() ? Icons.videocam_off : Icons.videocam),
                     onPressed: () => p.isCameraEnabled() ? s.stopVideo(p.identity) : s.askCamera(p.identity),
                   ),
@@ -1014,7 +1015,7 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
     final mayShare = s.studentsMayShare || s.allowedSharers.contains(p.identity);
     final spotlit = s.tools.spotlight == p.identity;
     return PopupMenuButton<String>(
-      tooltip: 'More for ${p.name}',
+      tooltip: tr('More for {0}', [p.name]),
       onSelected: (v) {
         switch (v) {
           case 'pin':
@@ -1037,21 +1038,21 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
         }
       },
       itemBuilder: (_) => [
-        PopupMenuItem(value: 'pin', child: Text(_pinned == p.identity ? 'Unpin' : 'Pin for me')),
-        PopupMenuItem(value: 'spot', child: Text(spotlit ? 'Stop spotlight' : 'Spotlight for everyone')),
+        PopupMenuItem(value: 'pin', child: Text(_pinned == p.identity ? tr('Unpin') : tr('Pin for me'))),
+        PopupMenuItem(value: 'spot', child: Text(spotlit ? tr('Stop spotlight') : tr('Spotlight for everyone'))),
         if (!co)
           PopupMenuItem(
             value: 'share',
             child: Text(s.isScreenSharing(p)
-                ? 'Stop their screen share'
+                ? tr('Stop their screen share')
                 : mayShare
-                    ? 'Stop allowing to share'
-                    : 'Allow to share screen and files'),
+                    ? tr('Stop allowing to share')
+                    : tr('Allow to share screen and files')),
           ),
-        const PopupMenuItem(value: 'chat', child: Text('Private message')),
-        if (s.raisedHands.contains(p.identity)) const PopupMenuItem(value: 'hand', child: Text('Lower hand')),
-        if (s.isTeacher) PopupMenuItem(value: 'co', child: Text(co ? 'Stop being co-teacher' : 'Make co-teacher')),
-        if (s.isTeacher || !co) const PopupMenuItem(value: 'remove', child: Text('Remove from class')),
+        PopupMenuItem(value: 'chat', child: Text(tr('Private message'))),
+        if (s.raisedHands.contains(p.identity)) PopupMenuItem(value: 'hand', child: Text(tr('Lower hand'))),
+        if (s.isTeacher) PopupMenuItem(value: 'co', child: Text(co ? tr('Stop being co-teacher') : tr('Make co-teacher'))),
+        if (s.isTeacher || !co) PopupMenuItem(value: 'remove', child: Text(tr('Remove from class'))),
       ],
     );
   }
@@ -1060,11 +1061,11 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
     final yes = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Remove ${p.name}?'),
-        content: const Text('They can join again unless you lock the class or block them in Students & attendance.'),
+        title: Text(tr('Remove {0}?', [p.name])),
+        content: Text(tr('They can join again unless you lock the class or block them in Students & attendance.')),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Remove')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Cancel'))),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('Remove'))),
         ],
       ),
     );

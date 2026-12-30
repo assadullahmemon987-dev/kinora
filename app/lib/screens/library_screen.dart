@@ -6,6 +6,7 @@ import 'package:cross_file/cross_file.dart';
 import 'package:record/record.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../services/api.dart';
+import '../services/i18n.dart';
 import '../theme.dart';
 import '../widgets/image_viewer.dart';
 import '../platform.dart';
@@ -76,7 +77,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     if (picked.isEmpty) return;
     final f = picked.first;
     if ((await f.length() ?? 0) > 25 * 1024 * 1024) {
-      _toast('Files over 25 MB: upload to Google Drive and use "Add link" instead.');
+      _toast(tr('Files over 25 MB: upload to Google Drive and use "Add link" instead.'));
       return;
     }
     await _run(() async => KinoraApi.addLibraryFile(widget.code, widget.teacherKey!, f.name, await f.readAsBytes()));
@@ -88,17 +89,17 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Add a link'),
+        title: Text(tr('Add a link')),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Text('Paste a Google Drive link (share it as "Anyone with the link") for big files, videos and recordings.'),
+          Text(tr('Paste a Google Drive link (share it as "Anyone with the link") for big files, videos and recordings.')),
           const SizedBox(height: 12),
-          TextField(controller: url, decoration: const InputDecoration(labelText: 'Link')),
+          TextField(controller: url, decoration: InputDecoration(labelText: tr('Link'))),
           const SizedBox(height: 12),
-          TextField(controller: title, decoration: const InputDecoration(labelText: 'Title, e.g. Lesson 3 recording')),
+          TextField(controller: title, decoration: InputDecoration(labelText: tr('Title, e.g. Lesson 3 recording'))),
         ]),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Add')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Cancel'))),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('Add'))),
         ],
       ),
     );
@@ -115,11 +116,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
       // Web returns a blob link; apps return a file path.
       final bytes = isWeb ? (await http.get(Uri.parse(path))).bodyBytes : await XFile(path).readAsBytes();
       await _run(() => KinoraApi.addLibraryFile(widget.code, widget.teacherKey!, isWeb ? 'voice-note.webm' : 'voice-note.m4a', bytes,
-          title: (title == null || title.isEmpty) ? 'Voice note' : title));
+          title: (title == null || title.isEmpty) ? tr('Voice note') : title));
       return;
     }
     if (!await _recorder.hasPermission()) {
-      _toast('Kinora needs microphone permission to record a voice note.');
+      _toast(tr('Kinora needs microphone permission to record a voice note.'));
       return;
     }
     final path = isWeb
@@ -141,9 +142,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
     return showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Name this voice note'),
-        content: TextField(controller: c, autofocus: true, decoration: const InputDecoration(hintText: 'e.g. Chapter 2 explanation')),
-        actions: [FilledButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: const Text('Save'))],
+        title: Text(tr('Name this voice note')),
+        content: TextField(controller: c, autofocus: true, decoration: InputDecoration(hintText: tr('e.g. Chapter 2 explanation'))),
+        actions: [FilledButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: Text(tr('Save')))],
       ),
     );
   }
@@ -163,7 +164,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   Widget build(BuildContext context) {
     final items = _lib?.items ?? [];
     return Scaffold(
-      appBar: AppBar(title: Text(_lib == null ? 'Class materials' : '${_lib!.title} materials')),
+      appBar: AppBar(title: Text(_lib == null ? tr('Class materials') : tr('{0} materials', [_lib!.title]))),
       floatingActionButton: !_isTeacher
           ? null
           : Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
@@ -172,14 +173,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 onPressed: _busy ? null : _toggleVoiceNote,
                 backgroundColor: _recording ? KinoraColors.coral : null,
                 icon: Icon(_recording ? Icons.stop : Icons.mic),
-                label: Text(_recording ? 'Stop and save' : 'Voice note'),
+                label: Text(_recording ? tr('Stop and save') : tr('Voice note')),
               ),
               const SizedBox(height: 10),
               FloatingActionButton.extended(
-                heroTag: 'link', onPressed: _busy ? null : _addLink, icon: const Icon(Icons.add_link), label: const Text('Add link')),
+                heroTag: 'link', onPressed: _busy ? null : _addLink, icon: const Icon(Icons.add_link), label: Text(tr('Add link'))),
               const SizedBox(height: 10),
               FloatingActionButton.extended(
-                heroTag: 'file', onPressed: _busy ? null : _addFile, icon: const Icon(Icons.upload_file), label: const Text('Add file')),
+                heroTag: 'file', onPressed: _busy ? null : _addFile, icon: const Icon(Icons.upload_file), label: Text(tr('Add file'))),
             ]),
       body: _error != null
           ? Center(child: Text(_error!))
@@ -195,7 +196,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                           stream: Stream.periodic(const Duration(seconds: 1)),
                           builder: (_, __) {
                             final d = DateTime.now().difference(_recStart!);
-                            return Text('Recording voice note  ${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}');
+                            return Text(tr('Recording voice note  {0}:{1}', [d.inMinutes, (d.inSeconds % 60).toString().padLeft(2, '0')]));
                           },
                         ),
                       ),
@@ -205,8 +206,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         padding: const EdgeInsets.all(32),
                         child: Text(
                           _isTeacher
-                              ? 'Add PDFs, slides, images, voice notes or Google Drive links. Students can open them any time with the class code.'
-                              : 'Your teacher has not added any materials yet.',
+                              ? tr('Add PDFs, slides, images, voice notes or Google Drive links. Students can open them any time with the class code.')
+                              : tr('Your teacher has not added any materials yet.'),
                           textAlign: TextAlign.center,
                         ),
                       ),
@@ -219,8 +220,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         title: Text(i.title),
                         subtitle: Text([
                           '${i.addedAt.day}/${i.addedAt.month}/${i.addedAt.year}',
-                          if (i.size > 0) '${(i.size / 1024 / 1024).toStringAsFixed(1)} MB',
-                          if (i.kind == 'link') 'Link',
+                          if (i.size > 0) tr('{0} MB', [(i.size / 1024 / 1024).toStringAsFixed(1)]),
+                          if (i.kind == 'link') tr('Link'),
                         ].join(' · ')),
                         onTap: () => i.kind == 'image'
                             ? Navigator.of(context)
@@ -229,7 +230,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         trailing: !_isTeacher
                             ? const Icon(Icons.open_in_new)
                             : IconButton(
-                                tooltip: 'Delete',
+                                tooltip: tr('Delete'),
                                 icon: const Icon(Icons.delete_outline),
                                 onPressed: () => _run(() => KinoraApi.deleteLibraryItem(widget.code, widget.teacherKey!, i.id)),
                               ),

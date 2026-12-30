@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../services/api.dart';
+import '../services/i18n.dart';
 
 /// Shown until the teacher lets the student in. Closes with true when admitted, false when not.
 class WaitingScreen extends StatefulWidget {
@@ -49,11 +50,11 @@ class _WaitingScreenState extends State<WaitingScreen> {
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             const CircularProgressIndicator(),
             const SizedBox(height: 28),
-            Text('You are in the waiting room', style: text.headlineSmall, textAlign: TextAlign.center),
+            Text(tr('You are in the waiting room'), style: text.headlineSmall, textAlign: TextAlign.center),
             const SizedBox(height: 8),
-            const Text('Your teacher will let you in soon. Keep this screen open.', textAlign: TextAlign.center),
+            Text(tr('Your teacher will let you in soon. Keep this screen open.'), textAlign: TextAlign.center),
             const SizedBox(height: 28),
-            OutlinedButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Leave')),
+            OutlinedButton(onPressed: () => Navigator.of(context).pop(), child: Text(tr('Leave'))),
           ]),
         ),
       ),

@@ -2,6 +2,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import '../services/class_session.dart';
 import '../services/class_tools.dart';
+import '../services/i18n.dart';
 
 /// Teacher and co-teachers: split the class into small groups, move students, visit and close rooms.
 Future<void> showBreakoutDialog(BuildContext context, ClassSession s, {required void Function(int room) onVisit}) =>
@@ -60,11 +61,11 @@ class _BreakoutDialogState extends State<_BreakoutDialog> {
     final text = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Message to all rooms'),
-        content: TextField(controller: c, autofocus: true, maxLength: 300, decoration: const InputDecoration(hintText: 'e.g. 2 minutes left')),
+        title: Text(tr('Message to all rooms')),
+        content: TextField(controller: c, autofocus: true, maxLength: 300, decoration: InputDecoration(hintText: tr('e.g. 2 minutes left'))),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: const Text('Send')),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('Cancel'))),
+          FilledButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: Text(tr('Send'))),
         ],
       ),
     );
@@ -77,34 +78,34 @@ class _BreakoutDialogState extends State<_BreakoutDialog> {
         builder: (context, _) {
           final students = _students;
           return AlertDialog(
-            title: Text(_open ? 'Breakout rooms are open' : 'Breakout rooms'),
+            title: Text(_open ? tr('Breakout rooms are open') : tr('Breakout rooms')),
             content: SizedBox(
               width: 460,
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
-                  const Text('Rooms'),
+                  Text(tr('Rooms')),
                   IconButton(icon: const Icon(Icons.remove_circle_outline), onPressed: _rooms > 1 ? () => _setRooms(_rooms - 1) : null),
                   Text('$_rooms', style: Theme.of(context).textTheme.titleMedium),
                   IconButton(icon: const Icon(Icons.add_circle_outline), onPressed: _rooms < 20 ? () => _setRooms(_rooms + 1) : null),
                   const Spacer(),
                   if (!_open)
-                    TextButton.icon(onPressed: () => setState(_shuffle), icon: const Icon(Icons.shuffle), label: const Text('Mix again')),
+                    TextButton.icon(onPressed: () => setState(_shuffle), icon: const Icon(Icons.shuffle), label: Text(tr('Mix again'))),
                 ]),
                 if (_open)
                   Wrap(spacing: 8, runSpacing: 4, children: [
                     for (var n = 1; n <= s.tools.breakoutRooms; n++)
                       ActionChip(
                         avatar: const Icon(Icons.login, size: 18),
-                        label: Text('Visit room $n'),
+                        label: Text(tr('Visit room {0}', [n])),
                         onPressed: () {
                           Navigator.pop(context);
                           widget.onVisit(n);
                         },
                       ),
-                    ActionChip(avatar: const Icon(Icons.campaign, size: 18), label: const Text('Message all rooms'), onPressed: _broadcast),
+                    ActionChip(avatar: const Icon(Icons.campaign, size: 18), label: Text(tr('Message all rooms')), onPressed: _broadcast),
                   ]),
                 const Divider(),
-                if (students.isEmpty) const Padding(padding: EdgeInsets.all(12), child: Text('No students have joined yet.')),
+                if (students.isEmpty) Padding(padding: EdgeInsets.all(12), child: Text(tr('No students have joined yet.'))),
                 Flexible(
                   child: ListView(shrinkWrap: true, children: [
                     for (final p in students)
@@ -114,8 +115,8 @@ class _BreakoutDialogState extends State<_BreakoutDialog> {
                         trailing: DropdownButton<int>(
                           value: _assign[p.id] ?? 0,
                           items: [
-                            const DropdownMenuItem(value: 0, child: Text('Main class')),
-                            for (var n = 1; n <= _rooms; n++) DropdownMenuItem(value: n, child: Text('Room $n')),
+                            DropdownMenuItem(value: 0, child: Text(tr('Main class'))),
+                            for (var n = 1; n <= _rooms; n++) DropdownMenuItem(value: n, child: Text(tr('Room {0}', [n]))),
                           ],
                           onChanged: (n) => setState(() => n == 0 ? _assign.remove(p.id) : _assign[p.id] = n!),
                         ),
@@ -127,11 +128,11 @@ class _BreakoutDialogState extends State<_BreakoutDialog> {
               ]),
             ),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-              if (_open) TextButton(onPressed: _busy ? null : () => _run(s.closeBreakouts, close: true), child: const Text('Close all rooms')),
+              TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Cancel'))),
+              if (_open) TextButton(onPressed: _busy ? null : () => _run(s.closeBreakouts, close: true), child: Text(tr('Close all rooms'))),
               FilledButton(
                 onPressed: _busy || _assign.isEmpty ? null : () => _run(() => s.openBreakouts(_rooms, {..._assign}), close: true),
-                child: Text(_open ? 'Save changes' : 'Open rooms'),
+                child: Text(_open ? tr('Save changes') : tr('Open rooms')),
               ),
             ],
           );

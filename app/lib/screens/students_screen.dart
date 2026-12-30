@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../services/api.dart';
+import '../services/i18n.dart';
+import '../services/save_file.dart';
 import '../theme.dart';
 import '../widgets/invite.dart';
 
@@ -56,7 +58,7 @@ class _StudentsScreenState extends State<StudentsScreen> {
   void _snack(String m) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
 
   String _loginText(Student s, String link) =>
-      'Kinora login for ${s.name}\nClass: ${c.title}\nJoin link: $link\nClass code: ${c.code}\nStudent ID: ${s.id}\nPassword: ${s.password}';
+      tr('Kinora login for {0}\nClass: {1}\nJoin link: {2}\nClass code: {3}\nStudent ID: {4}\nPassword: {5}', [s.name, c.title, link, c.code, s.id, s.password]);
 
   Future<void> _showLogins(List<Student> list) async {
     final link = await inviteLink(c.code);
@@ -65,13 +67,13 @@ class _StudentsScreenState extends State<StudentsScreen> {
     await showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(list.length == 1 ? 'Login for ${list.first.name}' : '${list.length} student logins'),
+        title: Text(list.length == 1 ? tr('Login for {0}', [list.first.name]) : tr('{0} student logins', [list.length])),
         content: SizedBox(
           width: 420,
           child: SingleChildScrollView(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('Send each student their own login. Passwords are shown only now; '
-                  'use Reset password if one is lost.'),
+              Text(tr('Send each student their own login. Passwords are shown only now; '
+                  'use Reset password if one is lost.')),
               const SizedBox(height: 12),
               SelectableText(all, style: const TextStyle(fontFamily: 'monospace')),
             ]),
@@ -80,13 +82,13 @@ class _StudentsScreenState extends State<StudentsScreen> {
         actions: [
           TextButton.icon(
             icon: const Icon(Icons.copy),
-            label: const Text('Copy all'),
+            label: Text(tr('Copy all')),
             onPressed: () {
               Clipboard.setData(ClipboardData(text: all));
-              _snack('Copied. Paste into WhatsApp or SMS to send.');
+              _snack(tr('Copied. Paste into WhatsApp or SMS to send.'));
             },
           ),
-          FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Done')),
+          FilledButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('Done'))),
         ],
       ),
     );
@@ -97,19 +99,19 @@ class _StudentsScreenState extends State<StudentsScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Add students'),
+        title: Text(tr('Add students')),
         content: SizedBox(
           width: 420,
           child: TextField(
             controller: names,
             maxLines: 8,
             autofocus: true,
-            decoration: const InputDecoration(hintText: 'One name per line\nAli Khan\nSara Ahmed'),
+            decoration: InputDecoration(hintText: tr('One name per line\nAli Khan\nSara Ahmed')),
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Add')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Cancel'))),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('Add'))),
         ],
       ),
     );
@@ -128,6 +130,29 @@ class _StudentsScreenState extends State<StudentsScreen> {
     await _load();
   }
 
+  Future<void> _excel() async {
+    final now = DateTime.now();
+    final range = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2026),
+      lastDate: now,
+      initialDateRange: DateTimeRange(start: DateTime(now.year, now.month), end: DateTime(now.year, now.month, now.day)),
+      helpText: tr('First and last day'),
+    );
+    if (range == null) return;
+    setState(() => _busy = true);
+    try {
+      final bytes = await KinoraApi.attendanceExcel(c, range.start, range.end);
+      String d(DateTime x) => x.toIso8601String().substring(0, 10);
+      final saved = await saveBytes('Attendance ${c.title} ${d(range.start)} to ${d(range.end)}.xlsx', bytes);
+      if (saved) _snack(tr('Attendance saved.'));
+    } catch (e) {
+      _snack('$e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
@@ -135,12 +160,12 @@ class _StudentsScreenState extends State<StudentsScreen> {
       child: Scaffold(
         appBar: AppBar(
           title: Text(c.title),
-          bottom: const TabBar(tabs: [Tab(text: 'Students'), Tab(text: 'Attendance')]),
+          bottom: TabBar(tabs: [Tab(text: tr('Students')), Tab(text: tr('Attendance'))]),
         ),
         floatingActionButton: FloatingActionButton.extended(
           onPressed: _busy ? null : _addStudents,
           icon: const Icon(Icons.person_add),
-          label: const Text('Add students'),
+          label: Text(tr('Add students')),
         ),
         body: _error != null
             ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_error!)))
@@ -156,8 +181,8 @@ class _StudentsScreenState extends State<StudentsScreen> {
     return ListView(padding: const EdgeInsets.only(bottom: 90), children: [
       if (_busy) const LinearProgressIndicator(),
       ListTile(
-        title: Text('${list.length} students'),
-        subtitle: const Text('Only these students can join. Each login works on one device at a time.'),
+        title: Text(tr('{0} students', [list.length])),
+        subtitle: Text(tr('Only these students can join. Each login works on one device at a time.')),
       ),
       for (final s in list)
         ListTile(
@@ -167,7 +192,7 @@ class _StudentsScreenState extends State<StudentsScreen> {
             child: Text(s.name.isEmpty ? '?' : s.name[0].toUpperCase()),
           ),
           title: Text(s.name, style: TextStyle(decoration: s.blocked ? TextDecoration.lineThrough : null)),
-          subtitle: Text('ID ${s.id}${s.coTeacher ? ' · Co-teacher' : ''}${s.blocked ? ' · Blocked' : ''}'),
+          subtitle: Text(tr('ID {0}{1}{2}', [s.id, s.coTeacher ? ' · ${tr('Co-teacher')}' : '', s.blocked ? ' · ${tr('Blocked')}' : ''])),
           trailing: PopupMenuButton<String>(
             onSelected: (v) async {
               switch (v) {
@@ -184,10 +209,10 @@ class _StudentsScreenState extends State<StudentsScreen> {
               }
             },
             itemBuilder: (_) => [
-              const PopupMenuItem(value: 'reset', child: Text('Reset password')),
-              PopupMenuItem(value: 'co', child: Text(s.coTeacher ? 'Stop being co-teacher' : 'Make co-teacher')),
-              PopupMenuItem(value: 'block', child: Text(s.blocked ? 'Unblock' : 'Block')),
-              const PopupMenuItem(value: 'remove', child: Text('Remove from class')),
+              PopupMenuItem(value: 'reset', child: Text(tr('Reset password'))),
+              PopupMenuItem(value: 'co', child: Text(s.coTeacher ? tr('Stop being co-teacher') : tr('Make co-teacher'))),
+              PopupMenuItem(value: 'block', child: Text(s.blocked ? tr('Unblock') : tr('Block'))),
+              PopupMenuItem(value: 'remove', child: Text(tr('Remove from class'))),
             ],
           ),
         ),
@@ -201,16 +226,31 @@ class _StudentsScreenState extends State<StudentsScreen> {
       ListTile(
         leading: const Icon(Icons.calendar_today),
         title: Text('${_day.day}/${_day.month}/${_day.year}'),
-        subtitle: Text('$present of ${rows.length} present'),
-        trailing: TextButton(onPressed: _pickDay, child: const Text('Change date')),
+        subtitle: Text(tr('{0} of {1} present', [present, rows.length])),
+        trailing: TextButton(onPressed: _pickDay, child: Text(tr('Change date'))),
+      ),
+      Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: Padding(
+          padding: const EdgeInsetsDirectional.only(start: 16, bottom: 8),
+          child: OutlinedButton.icon(
+            onPressed: _busy ? null : _excel,
+            icon: const Icon(Icons.table_view),
+            label: Text(tr('Save as Excel')),
+          ),
+        ),
       ),
       for (final r in rows)
         ListTile(
           leading: Icon(r.present ? Icons.check_circle : Icons.cancel, color: r.present ? Colors.green : KinoraColors.coral),
           title: Text(r.name),
           subtitle: Text(r.present && r.firstJoin != null
-              ? 'Joined at ${r.firstJoin!.hour.toString().padLeft(2, '0')}:${r.firstJoin!.minute.toString().padLeft(2, '0')}'
-              : 'Absent'),
+              ? [
+                  tr('Joined at {0}', [formatTime(r.firstJoin!)]),
+                  if (r.inClass) tr('In class now') else if (r.lastLeft != null) tr('Left at {0}', [formatTime(r.lastLeft!)]),
+                ].join(' · ')
+              : tr('Absent')),
+          trailing: r.minutes == null ? null : Text(tr('{0} min', [r.minutes]), style: Theme.of(context).textTheme.titleMedium),
         ),
     ]);
   }

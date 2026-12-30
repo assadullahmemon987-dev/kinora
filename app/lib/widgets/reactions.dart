@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../services/class_tools.dart';
 import '../theme.dart';
+import '../services/i18n.dart';
 
 /// Emojis floating up over the class video.
 class ReactionsOverlay extends StatelessWidget {
@@ -57,12 +58,12 @@ Future<void> showReactionPicker(BuildContext context, ClassTools tools) => showM
                   ),
               ]),
               const Divider(height: 28),
-              const Text('Tell the teacher (stays next to your name)'),
+              Text(tr('Tell the teacher (stays next to your name)')),
               const SizedBox(height: 10),
               Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 8, children: [
                 for (final e in ClassTools.feedbackEmojis.entries)
                   ChoiceChip(
-                    label: Text('${e.key} ${e.value}'),
+                    label: Text('${e.key} ${tr(e.value)}'),
                     selected: tools.myFeedback == e.key,
                     onSelected: (_) => tools.setFeedback(e.key),
                   ),
@@ -107,9 +108,9 @@ class _ClassTimerState extends State<ClassTimer> {
       backgroundColor: done ? KinoraColors.coral : KinoraColors.teal,
       side: BorderSide.none,
       avatar: const Icon(Icons.timer, size: 18, color: Colors.white),
-      label: Text(done ? "Time's up" : '${left ~/ 60}:${(left % 60).toString().padLeft(2, '0')}',
+      label: Text(done ? tr("Time's up") : '${left ~/ 60}:${(left % 60).toString().padLeft(2, '0')}',
           style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
-      tooltip: widget.onStop == null ? null : 'Stop the timer',
+      tooltip: widget.onStop == null ? null : tr('Stop the timer'),
       onPressed: widget.onStop ?? () {},
     );
   }
