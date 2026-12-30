@@ -3,6 +3,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:livekit_client/livekit_client.dart';
 import '../platform.dart';
 import '../services/api.dart';
+import '../services/i18n.dart';
 import '../services/class_session.dart';
 import '../theme.dart';
 import '../widgets/gallery.dart';
@@ -39,7 +40,7 @@ class _BreakoutScreenState extends State<BreakoutScreen> {
     try {
       await s.connect();
     } catch (_) {
-      _error = 'Could not connect to the breakout room. Go back and try again.';
+      _error = tr('Could not connect to the breakout room. Go back and try again.');
     }
     if (mounted) setState(() => _connecting = false);
   }
@@ -90,13 +91,13 @@ class _BreakoutScreenState extends State<BreakoutScreen> {
       String? source;
       if (isWindowsApp) {
         final picked = await showDialog<rtc.DesktopCapturerSource>(
-            context: context, builder: (_) => ScreenSelectDialog(titleText: 'Choose what to share with your group'));
+            context: context, builder: (_) => ScreenSelectDialog(titleText: tr('Choose what to share with your group')));
         if (picked == null) return;
         source = picked.id;
       }
       await s.startScreenShare(sourceId: source);
     } catch (e) {
-      _snack('Screen sharing could not start: $e');
+      _snack(tr('Screen sharing could not start: {0}', [e]));
     }
   }
 
@@ -114,7 +115,7 @@ class _BreakoutScreenState extends State<BreakoutScreen> {
         backgroundColor: KinoraColors.teal,
         foregroundColor: Colors.white,
         automaticallyImplyLeading: false,
-        title: Text(widget.info.title),
+        title: Text(trMessage(widget.info.title)),
         actions: [
           if (timerEnd != null) Padding(padding: const EdgeInsets.only(right: 12), child: ClassTimer(end: timerEnd)),
         ],
@@ -126,7 +127,7 @@ class _BreakoutScreenState extends State<BreakoutScreen> {
                 MaterialBanner(
                   content: Text(widget.main.announcement!),
                   leading: const Icon(Icons.campaign),
-                  actions: [TextButton(onPressed: () => setState(() => widget.main.announcement = null), child: const Text('OK'))],
+                  actions: [TextButton(onPressed: () => setState(() => widget.main.announcement = null), child: Text(tr('OK')))],
                 ),
               Expanded(child: _error != null ? Center(child: Text(_error!, style: const TextStyle(color: Colors.white))) : _stage()),
               if (_showChat) SizedBox(height: 240, child: _chat()),
@@ -171,7 +172,7 @@ class _BreakoutScreenState extends State<BreakoutScreen> {
             padding: const EdgeInsets.all(8),
             child: TextField(
               controller: _chatInput,
-              decoration: InputDecoration(hintText: 'Message your group', suffixIcon: IconButton(icon: const Icon(Icons.send), onPressed: _sendChat)),
+              decoration: InputDecoration(hintText: tr('Message your group'), suffixIcon: IconButton(icon: const Icon(Icons.send), onPressed: _sendChat)),
               onSubmitted: (_) => _sendChat(),
             ),
           ),
@@ -201,20 +202,20 @@ class _BreakoutScreenState extends State<BreakoutScreen> {
         child: SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Row(children: [
-            btn(mic ? Icons.mic : Icons.mic_off, mic ? 'Mute' : 'Unmute', s.toggleMic),
-            btn(cam ? Icons.videocam : Icons.videocam_off, wide ? (cam ? 'Stop video' : 'Start video') : 'Video', s.toggleCamera),
-            if (canShareScreen) btn(Icons.present_to_all, s.isSharingScreen ? 'Stop share' : (wide ? 'Share screen' : 'Share'), _share),
-            btn(Icons.add_reaction_outlined, 'React', () => showReactionPicker(context, s.tools)),
-            btn(Icons.forum_outlined, s.unread > 0 ? 'Chat (${s.unread})' : 'Chat', () {
+            btn(mic ? Icons.mic : Icons.mic_off, mic ? tr('Mute') : tr('Unmute'), s.toggleMic),
+            btn(cam ? Icons.videocam : Icons.videocam_off, wide ? (cam ? tr('Stop video') : tr('Start video')) : tr('Video'), s.toggleCamera),
+            if (canShareScreen) btn(Icons.present_to_all, s.isSharingScreen ? tr('Stop share') : (wide ? tr('Share screen') : tr('Share')), _share),
+            btn(Icons.add_reaction_outlined, tr('React'), () => showReactionPicker(context, s.tools)),
+            btn(Icons.forum_outlined, s.unread > 0 ? tr('Chat ({0})', [s.unread]) : tr('Chat'), () {
               s.unread = 0;
               setState(() => _showChat = !_showChat);
             }),
             if (!widget.main.isStaff)
-              btn(Icons.help_outline, wide ? 'Ask for help' : 'Help', () {
+              btn(Icons.help_outline, wide ? tr('Ask for help') : tr('Help'), () {
                 widget.main.askForHelp(_room);
-                _snack('Your teacher was asked to come to your room.');
+                _snack(tr('Your teacher was asked to come to your room.'));
               }),
-            btn(Icons.logout, 'Main class', _back, color: KinoraColors.coral),
+            btn(Icons.logout, tr('Main class'), _back, color: KinoraColors.coral),
           ]),
         ),
       ),

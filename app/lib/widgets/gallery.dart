@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:livekit_client/livekit_client.dart';
 import '../theme.dart';
+import '../services/i18n.dart';
 
 VideoTrack? cameraOf(Participant? p) {
   if (p == null) return null;
@@ -64,7 +65,7 @@ class _GalleryState extends State<Gallery> {
 
   Widget _tile(Participant p) {
     final cam = cameraOf(p);
-    final name = p.identity == widget.meIdentity ? '${p.name} (me)' : p.name;
+    final name = p.identity == widget.meIdentity ? tr('{0} (me)', [p.name]) : p.name;
     return GestureDetector(
       onTap: widget.onTap == null ? null : () => widget.onTap!(p),
       child: Container(

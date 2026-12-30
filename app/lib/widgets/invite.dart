@@ -2,13 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../services/api.dart';
+import '../services/i18n.dart';
 
 /// Join link for a class, e.g. https://mehranphysics.duckdns.org/?class=916454638
 Future<String> inviteLink(String code) async => '${await KinoraApi.serverUrl()}/?class=$code';
 
 Future<String> inviteText(String title, String code) async =>
-    'Join my class "$title" on Kinora:\n${await inviteLink(code)}\n'
-    'Class code: $code\nLog in with the student ID and password I sent you.';
+    tr('Join my class "{0}" on Kinora:\n{1}\nClass code: {2}\nLog in with the student ID and password I sent you.', [title, await inviteLink(code), code]);
 
 /// Shows the invite link with Copy and WhatsApp buttons.
 Future<void> showInviteDialog(BuildContext context, String title, String code) async {
@@ -18,20 +18,20 @@ Future<void> showInviteDialog(BuildContext context, String title, String code) a
   await showDialog(
     context: context,
     builder: (ctx) => AlertDialog(
-      title: const Text('Invite students'),
+      title: Text(tr('Invite students')),
       content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('Students open this link in any browser (or type the code in the app). '
-            'They still need their own student ID and password.'),
+        Text(tr('Students open this link in any browser (or type the code in the app). '
+            'They still need their own student ID and password.')),
         const SizedBox(height: 12),
         SelectableText(link, style: const TextStyle(fontWeight: FontWeight.w600)),
       ]),
       actions: [
         TextButton.icon(
           icon: const Icon(Icons.copy),
-          label: const Text('Copy link'),
+          label: Text(tr('Copy link')),
           onPressed: () {
             Clipboard.setData(ClipboardData(text: text));
-            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Invite copied.')));
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('Invite copied.'))));
           },
         ),
         FilledButton.icon(

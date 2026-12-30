@@ -1,12 +1,13 @@
 // Stores files teachers share in class on the server's disk.
 // Limits keep the free server's disk from filling up.
-import { mkdir, writeFile, readFile, readdir, rm, stat } from 'node:fs/promises';
+import { mkdir, writeFile, readFile, readdir, rm, stat, statfs } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import os from 'node:os';
 
 export const MAX_FILE_BYTES = 25 * 1024 * 1024;
 export const KEEP_DAYS = 7;
+const KEEP_FREE = 2 * 1024 ** 3; // a full disk would stop every class
 
 const TYPES = {
   pdf: 'application/pdf',
@@ -31,8 +32,9 @@ const TYPES = {
 };
 
 export class FileStore {
-  constructor(dir = process.env.FILES_DIR || path.join(os.tmpdir(), 'kinora-files')) {
+  constructor(dir = process.env.FILES_DIR || path.join(os.tmpdir(), 'kinora-files'), keepFree = KEEP_FREE) {
     this.dir = dir;
+    this.keepFree = keepFree;
   }
 
   // permanent: library items are never auto-deleted.
@@ -42,6 +44,8 @@ export class FileStore {
     if (!TYPES[ext]) throw new Error('Allowed files: PDF, PowerPoint, Word, Excel, images, audio and text.');
     if (!bytes?.length) throw new Error('The file is empty.');
     await mkdir(this.dir, { recursive: true });
+    const disk = await statfs(this.dir);
+    if (disk.bavail * disk.bsize < this.keepFree) throw new Error('The server is full. Ask the teacher to delete old files.');
     const id = randomBytes(12).toString('hex');
     await writeFile(path.join(this.dir, id), bytes);
     await writeFile(path.join(this.dir, `${id}.json`), JSON.stringify({ classCode, name: safeName, size: bytes.length, permanent }));

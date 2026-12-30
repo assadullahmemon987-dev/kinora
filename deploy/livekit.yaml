@@ -18,6 +18,11 @@ room:
   # One teacher + 100 students, with a little headroom.
   max_participants: 110
   empty_timeout: 300
+# Tells the Kinora server who joined and left, for attendance.
+webhook:
+  api_key: ${LIVEKIT_API_KEY}
+  urls:
+    - http://127.0.0.1:3000/livekit/webhook
 keys:
   ${LIVEKIT_API_KEY}: ${LIVEKIT_API_SECRET}
 logging:

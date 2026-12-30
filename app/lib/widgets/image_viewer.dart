@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../services/i18n.dart';
 
 bool isImageName(String name) =>
     ['png', 'jpg', 'jpeg', 'gif', 'webp'].contains(name.split('.').last.toLowerCase());
@@ -28,9 +29,9 @@ class _ImageViewerState extends State<ImageViewer> {
         foregroundColor: Colors.white,
         title: Text(widget.title),
         actions: [
-          IconButton(tooltip: 'Zoom in', icon: const Icon(Icons.zoom_in), onPressed: () => _zoom(1.25)),
-          IconButton(tooltip: 'Zoom out', icon: const Icon(Icons.zoom_out), onPressed: () => _zoom(0.8)),
-          IconButton(tooltip: 'Fit', icon: const Icon(Icons.fit_screen), onPressed: () => _c.value = Matrix4.identity()),
+          IconButton(tooltip: tr('Zoom in'), icon: const Icon(Icons.zoom_in), onPressed: () => _zoom(1.25)),
+          IconButton(tooltip: tr('Zoom out'), icon: const Icon(Icons.zoom_out), onPressed: () => _zoom(0.8)),
+          IconButton(tooltip: tr('Fit'), icon: const Icon(Icons.fit_screen), onPressed: () => _c.value = Matrix4.identity()),
         ],
       ),
       body: InteractiveViewer(

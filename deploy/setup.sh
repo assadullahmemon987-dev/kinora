@@ -41,6 +41,8 @@ sudo netfilter-persistent save >/dev/null
 echo "==> Starting Kinora"
 envsubst < livekit.yaml > livekit.rendered.yaml
 sudo docker compose up -d --build
+# A changed livekit.yaml is only read when the video server starts.
+sudo docker compose restart livekit
 
 echo
 echo "Kinora is starting. In 1-2 minutes open: https://$API_DOMAIN"

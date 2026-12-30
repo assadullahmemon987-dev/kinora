@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_background/flutter_background.dart';
 import 'package:livekit_client/livekit_client.dart';
 import 'api.dart';
+import 'i18n.dart';
 import 'board.dart';
 import 'class_tools.dart';
 import '../platform.dart';
@@ -158,11 +159,11 @@ class ClassSession extends ChangeNotifier {
       ..on<ParticipantMetadataUpdatedEvent>((_) => _checkRole())
       ..on<RoomDisconnectedEvent>((e) {
         endedReason = switch (e.reason) {
-          DisconnectReason.duplicateIdentity => 'Your account was signed in on another device, so you were signed out here.',
-          DisconnectReason.participantRemoved => 'The teacher removed you from the class.',
-          DisconnectReason.roomDeleted => 'The teacher ended the class.',
+          DisconnectReason.duplicateIdentity => tr('Your account was signed in on another device, so you were signed out here.'),
+          DisconnectReason.participantRemoved => tr('The teacher removed you from the class.'),
+          DisconnectReason.roomDeleted => tr('The teacher ended the class.'),
           DisconnectReason.clientInitiated => null,
-          _ => 'You were disconnected from the class.',
+          _ => tr('You were disconnected from the class.'),
         };
         notifyListeners();
       })
@@ -180,7 +181,7 @@ class ClassSession extends ChangeNotifier {
       try {
         await me?.setMicrophoneEnabled(true);
       } catch (_) {
-        notice = 'No microphone found, or permission was denied.';
+        notice = tr('No microphone found, or permission was denied.');
       }
     } else if (isTeacher) {
       canSpeak = true;
@@ -190,16 +191,15 @@ class ClassSession extends ChangeNotifier {
       try {
         await me?.setMicrophoneEnabled(true);
       } catch (_) {
-        problems.add('microphone');
+        problems.add(tr('microphone'));
       }
       try {
         await me?.setCameraEnabled(true);
       } catch (_) {
-        problems.add('camera');
+        problems.add(tr('camera'));
       }
       if (problems.isNotEmpty) {
-        notice = 'No ${problems.join(' or ')} found (or permission was denied). '
-            'The class has started; you can still share your screen and chat.';
+        notice = tr('No {0} found (or permission was denied). The class has started; you can still share your screen and chat.', [problems.join(tr(' or '))]);
       }
     }
     _checkRole();
@@ -213,7 +213,7 @@ class ClassSession extends ChangeNotifier {
       _wasStaff = true;
       if (!isTeacher) {
         canSpeak = canShare = true;
-        notice = 'You are a co-teacher in this class.';
+        notice = tr('You are a co-teacher in this class.');
       }
       _refreshLive(first: true);
       _liveTimer = Timer.periodic(const Duration(seconds: 5), (_) => _refreshLive());
@@ -227,7 +227,7 @@ class ClassSession extends ChangeNotifier {
         me?.setMicrophoneEnabled(false);
         me?.setCameraEnabled(false);
       }
-      notice = 'You are no longer a co-teacher.';
+      notice = tr('You are no longer a co-teacher.');
     }
     notifyListeners();
   }
@@ -252,7 +252,7 @@ class ClassSession extends ChangeNotifier {
     final known = {for (final w in live?.waiting ?? const <MapEntry<String, String>>[]) w.key};
     final fresh = info.waiting.where((w) => !known.contains(w.key)).toList();
     if (fresh.isNotEmpty) {
-      notice = fresh.length == 1 ? '${fresh.first.value} is in the waiting room.' : '${fresh.length} students are in the waiting room.';
+      notice = fresh.length == 1 ? tr('{0} is in the waiting room.', [fresh.first.value]) : tr('{0} students are in the waiting room.', [fresh.length]);
     }
     live = info;
     notifyListeners();
@@ -322,7 +322,7 @@ class ClassSession extends ChangeNotifier {
         if (_micBefore) await me?.setMicrophoneEnabled(true);
         if (_cameraBefore) await me?.setCameraEnabled(true);
       } catch (_) {
-        notice = 'Turn your microphone and camera on again.';
+        notice = tr('Turn your microphone and camera on again.');
       }
     }
     await _applySubscriptions();
@@ -379,8 +379,8 @@ class ClassSession extends ChangeNotifier {
       if (board.handle(msg)) {
         if (could != board.canDraw) {
           notice = board.canDraw
-              ? 'The teacher allowed you to draw. Tap Whiteboard to start.'
-              : 'The teacher turned off drawing for you.';
+              ? tr('The teacher allowed you to draw. Tap Whiteboard to start.')
+              : tr('The teacher turned off drawing for you.');
           notifyListeners();
         }
         return;
@@ -407,12 +407,12 @@ class ClassSession extends ChangeNotifier {
               ChatMode.off => false,
             };
         if (!allowed) return;
-        chat.add(ChatLine(sender?.name ?? 'Someone', '${msg['text']}', false, to: private ? 'me' : null));
+        chat.add(ChatLine(sender?.name ?? tr('Someone'), '${msg['text']}', false, to: private ? 'me' : null));
         unread++;
       case 'say':
         if (fromStaff) announcement = '${msg['text']}';
       case 'help':
-        if (isStaff) notice = '${sender?.name ?? 'A student'} asks for help in breakout room ${msg['room']}.';
+        if (isStaff) notice = tr('{0} asks for help in breakout room {1}.', [sender?.name ?? tr('A student'), msg['room']]);
       case 'hand':
         if (sender != null) {
           msg['up'] == true ? raisedHands.add(sender.identity) : raisedHands.remove(sender.identity);
@@ -421,7 +421,7 @@ class ClassSession extends ChangeNotifier {
         if (sender != null && msg['url'] is String && (msg['url'] as String).startsWith('https://')) {
           final f = SharedFile.fromJson(msg);
           if (!files.any((x) => x.url == f.url)) files.insert(0, f);
-          notice = '${fromTeacher ? 'The teacher' : sender.name} shared ${f.name}';
+          notice = tr('{0} shared {1}', [fromTeacher ? tr('The teacher') : sender.name, f.name]);
         }
       case 'rec':
         if (fromStaff) recording = msg['on'] == true;
@@ -445,7 +445,7 @@ class ClassSession extends ChangeNotifier {
     switch (action) {
       case 'lower-hand':
         handUp = false;
-        notice = 'The teacher lowered your hand.';
+        notice = tr('The teacher lowered your hand.');
       case 'allow-unmute':
         studentsMayUnmute = msg['on'] == true;
         canSpeak = studentsMayUnmute;
@@ -454,32 +454,32 @@ class ClassSession extends ChangeNotifier {
           await me?.setCameraEnabled(false);
         }
         notice = studentsMayUnmute
-            ? 'The teacher allowed everyone to unmute. Use the mic button to talk.'
-            : 'The teacher turned off unmuting for students.';
+            ? tr('The teacher allowed everyone to unmute. Use the mic button to talk.')
+            : tr('The teacher turned off unmuting for students.');
       case 'mute-all':
         await me?.setMicrophoneEnabled(false);
         if (!studentsMayUnmute) canSpeak = false;
-        notice = 'The teacher muted everyone.';
+        notice = tr('The teacher muted everyone.');
       case 'mute-mic':
         await me?.setMicrophoneEnabled(false);
-        notice = 'The teacher turned your mic off.';
+        notice = tr('The teacher turned your mic off.');
       case 'stop-video':
         await me?.setCameraEnabled(false);
-        notice = 'The teacher turned your camera off.';
+        notice = tr('The teacher turned your camera off.');
       case 'stop-speak':
         canSpeak = studentsMayUnmute;
         await me?.setMicrophoneEnabled(false);
         await me?.setCameraEnabled(false);
-        notice = 'The teacher turned your mic and camera off.';
+        notice = tr('The teacher turned your mic and camera off.');
       case 'allow-share':
         canShare = msg['on'] == true;
         if (!canShare && isSharingScreen) await stopScreenShare();
         notice = canShare
-            ? 'The teacher allowed you to share your screen and files.'
-            : 'Sharing was turned off by the teacher.';
+            ? tr('The teacher allowed you to share your screen and files.')
+            : tr('Sharing was turned off by the teacher.');
       case 'stop-share':
         if (isSharingScreen) await stopScreenShare();
-        notice = 'The teacher stopped your screen share.';
+        notice = tr('The teacher stopped your screen share.');
       case 'ask-camera':
         canSpeak = true;
         cameraRequested = true;
@@ -488,9 +488,9 @@ class ClassSession extends ChangeNotifier {
         handUp = false;
         try {
           await me?.setMicrophoneEnabled(true);
-          notice = 'The teacher invited you to speak. Your mic is on.';
+          notice = tr('The teacher invited you to speak. Your mic is on.');
         } catch (_) {
-          notice = 'The teacher invited you to speak, but no microphone was found.';
+          notice = tr('The teacher invited you to speak, but no microphone was found.');
         }
     }
     notifyListeners();
@@ -504,10 +504,10 @@ class ClassSession extends ChangeNotifier {
     if (t.isEmpty) return;
     if (t.length > 500) t = t.substring(0, 500);
     if (to != null && to.isEmpty) {
-      notice = 'That person is not in the class right now.';
+      notice = tr('That person is not in the class right now.');
       return notifyListeners();
     }
-    chat.add(ChatLine('Me', t, true, to: to == null ? null : toName));
+    chat.add(ChatLine(tr('Me'), t, true, to: to == null ? null : toName));
     notifyListeners();
     await _send({'t': 'chat', 'text': t, if (to != null) 'pm': true}, to: to);
   }
@@ -523,7 +523,7 @@ class ClassSession extends ChangeNotifier {
     try {
       await me?.setMicrophoneEnabled(!(me?.isMicrophoneEnabled() ?? false));
     } catch (_) {
-      notice = 'No microphone found, or permission was denied.';
+      notice = tr('No microphone found, or permission was denied.');
     }
     notifyListeners();
   }
@@ -533,7 +533,7 @@ class ClassSession extends ChangeNotifier {
     try {
       await me?.setCameraEnabled(!(me?.isCameraEnabled() ?? false));
     } catch (_) {
-      notice = 'No camera found, or permission was denied.';
+      notice = tr('No camera found, or permission was denied.');
     }
     notifyListeners();
   }
@@ -600,7 +600,7 @@ class ClassSession extends ChangeNotifier {
       try {
         await me?.setCameraEnabled(true);
       } catch (_) {
-        notice = 'No camera found, or permission was denied.';
+        notice = tr('No camera found, or permission was denied.');
       }
     }
     notifyListeners();
@@ -634,9 +634,9 @@ class ClassSession extends ChangeNotifier {
     if (isAndroidApp) {
       // Android needs a foreground notification while the screen is captured.
       final ok = await FlutterBackground.initialize(
-        androidConfig: const FlutterBackgroundAndroidConfig(
+        androidConfig: FlutterBackgroundAndroidConfig(
           notificationTitle: 'Kinora',
-          notificationText: 'Sharing your screen with the class',
+          notificationText: tr('Sharing your screen with the class'),
         ),
       );
       if (ok) await FlutterBackground.enableBackgroundExecution();

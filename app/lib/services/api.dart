@@ -1,7 +1,10 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'i18n.dart';
+import 'school.dart';
 
 /// Talks to the Kinora class server (class codes and join passes).
 class KinoraApi {
@@ -18,17 +21,23 @@ class KinoraApi {
     await prefs.setString('server', url.trim().replaceAll(RegExp(r'/+$'), ''));
   }
 
-  static Future<Map<String, dynamic>> _post(String path, Map<String, dynamic> body) async {
+  static Future<Map<String, dynamic>> _post(String path, Map<String, dynamic> body, {Map<String, String> headers = const {}}) async {
     final base = await serverUrl();
     final http.Response res;
     try {
       res = await http
-          .post(Uri.parse('$base$path'), headers: {'Content-Type': 'application/json'}, body: jsonEncode(body))
+          .post(Uri.parse('$base$path'), headers: {'Content-Type': 'application/json', ...headers}, body: jsonEncode(body))
           .timeout(const Duration(seconds: 15));
     } catch (_) {
       throw KinoraException('Could not reach the class server at $base. Check your internet and the server address in Settings.');
     }
-    final data = jsonDecode(res.body) as Map<String, dynamic>;
+    final Map<String, dynamic> data;
+    try {
+      data = jsonDecode(res.body) as Map<String, dynamic>;
+    } on FormatException {
+      // An older server answers unknown addresses with a web page.
+      throw KinoraException('This feature needs the newest Kinora server. Please update the server.');
+    }
     if (data['waiting'] == true) throw WaitingRoomException('${data['title']}', '${data['ticket']}');
     if (res.statusCode >= 400) {
       throw KinoraException(data['error']?.toString() ?? 'Something went wrong.');
@@ -38,7 +47,7 @@ class KinoraApi {
 
   /// Creates a class. The teacher key is stored on this device only.
   static Future<SavedClass> createClass(String title) async {
-    final data = await _post('/classes', {'title': title});
+    final data = await _post('/classes', {'title': title}, headers: await TeacherAccount.headers());
     final cls = SavedClass(data['code'], data['title'], data['teacherKey']);
     await SavedClass.save(cls);
     return cls;
@@ -61,6 +70,131 @@ class KinoraApi {
     final data = jsonDecode(res.body) as Map<String, dynamic>;
     if (res.statusCode >= 400) throw KinoraException(data['error']?.toString() ?? 'Upload failed.');
     return SharedFile(data['name'], '$base${data['url']}', data['size'] as int);
+  }
+
+  // ----- Timetable and homework (teacher, or a student with their login) -----
+
+  static Future<Map<String, dynamic>> _as(ClassAccess a, String method, String path, [Object? body]) =>
+      _live(method, a.code, path, teacherKey: a.teacherKey, studentId: a.student?.id, password: a.student?.password, body: body);
+
+  static List<ClassTime> _times(Map m) => [for (final i in m['items'] as List) ClassTime.fromJson(i as Map)];
+
+  static Future<({String title, List<ClassTime> items})> schedule(ClassAccess a) async {
+    final m = await _as(a, 'GET', '/schedule');
+    return (title: '${m['title']}', items: _times(m));
+  }
+
+  /// Returns true when another class is on the timetable at the same time.
+  static Future<bool> addClassTime(ClassAccess a, Map<String, dynamic> entry) async => (await _as(a, 'POST', '/schedule', entry))['overlap'] == true;
+
+  static Future<void> deleteClassTime(ClassAccess a, String id) => _as(a, 'DELETE', '/schedule/$id');
+
+  static Future<List<Homework>> _homework(Map m) async {
+    final base = await serverUrl();
+    return [for (final h in m['items'] as List) Homework.fromJson(h as Map, base)];
+  }
+
+  static Future<List<Homework>> homework(ClassAccess a) async => _homework(await _as(a, 'GET', '/homework'));
+
+  static Future<String> addHomework(ClassAccess a, {required String title, required String text, DateTime? due, num? maxMark}) async => '${(await _as(
+        a, 'POST', '/homework', {'title': title, 'text': text, 'due': due?.toUtc().toIso8601String(), 'maxMark': maxMark}))['id']}';
+
+  static Future<List<Homework>> deleteHomework(ClassAccess a, String id) async => _homework(await _as(a, 'DELETE', '/homework/$id'));
+
+  static Future<List<Homework>> submitHomework(ClassAccess a, String id, String text) async =>
+      _homework(await _as(a, 'POST', '/homework/$id/submit', {'text': text}));
+
+  static Future<List<Homework>> markHomework(ClassAccess a, String id, String studentId, {num? mark, String feedback = '', bool again = false}) async =>
+      _homework(await _as(a, 'POST', '/homework/$id/mark', {'studentId': studentId, 'mark': mark, 'feedback': feedback, if (again) 'again': true}));
+
+  static Future<List<Homework>> deleteHomeworkFile(ClassAccess a, String id, String fileId) async =>
+      _homework(await _as(a, 'DELETE', '/homework/$id/files/$fileId'));
+
+  static Future<List<Homework>> addHomeworkFile(ClassAccess a, String id, String name, List<int> bytes) async {
+    final base = await serverUrl();
+    final http.Response res;
+    try {
+      res = await http
+          .post(Uri.parse('$base/classes/${a.code}/homework/$id/files'),
+              headers: {
+                'Content-Type': 'application/octet-stream',
+                if (a.teacherKey != null) 'X-Teacher-Key': a.teacherKey!,
+                if (a.student != null) 'X-Student-Id': a.student!.id,
+                if (a.student != null) 'X-Password': a.student!.password,
+                'X-File-Name': Uri.encodeComponent(name),
+              },
+              body: bytes)
+          .timeout(const Duration(minutes: 3));
+    } catch (_) {
+      throw KinoraException('The file could not be sent. Check your internet and try again.');
+    }
+    final data = jsonDecode(res.body) as Map<String, dynamic>;
+    if (res.statusCode >= 400) throw KinoraException(data['error']?.toString() ?? 'Upload failed.');
+    return _homework(data);
+  }
+
+  // ----- Teacher account and backups -----
+
+  static Future<TeacherAccount> _account(String path, Map<String, dynamic> body) async {
+    final own = [for (final c in await SavedClass.load()) {'code': c.code, 'teacherKey': c.teacherKey}];
+    return TeacherAccount._keep(await _post(path, {...body, 'classes': own}));
+  }
+
+  static Future<TeacherAccount> teacherSignUp(String username, String password, String name) =>
+      _account('/teachers/signup', {'username': username, 'password': password, 'name': name});
+
+  static Future<TeacherAccount> teacherLogIn(String username, String password) =>
+      _account('/teachers/login', {'username': username, 'password': password});
+
+  static Future<void> teacherPassword(String password) async =>
+      _post('/teachers/password', {'password': password}, headers: await TeacherAccount.headers());
+
+  static Future<void> teacherLogOut() async => _post('/teachers/logout', {}, headers: await TeacherAccount.headers());
+
+  /// Codes of the classes in the account, asked fresh from the server.
+  static Future<Set<String>> accountClasses() async {
+    final http.Response res;
+    try {
+      res = await http.get(Uri.parse('${await serverUrl()}/teachers/me'), headers: await TeacherAccount.headers()).timeout(const Duration(seconds: 15));
+    } catch (_) {
+      throw KinoraException('Could not reach the class server. Check your internet.');
+    }
+    if (res.statusCode != 200) return {};
+    return {for (final c in (jsonDecode(res.body) as Map)['classes'] as List) '${c['code']}'};
+  }
+
+  /// Brings classes made on the teacher's other devices to this one. Null when not logged in.
+  static Future<TeacherAccount?> refreshAccount() async {
+    final saved = await TeacherAccount.load();
+    if (saved == null) return null;
+    final http.Response res;
+    try {
+      res = await http.get(Uri.parse('${await serverUrl()}/teachers/me'), headers: {'X-Teacher-Token': saved.token}).timeout(const Duration(seconds: 15));
+    } catch (_) {
+      return saved; // Offline: go on with what is on this device.
+    }
+    if (res.statusCode == 401) {
+      await TeacherAccount.forget();
+      return null;
+    }
+    if (res.statusCode != 200) return saved;
+    return TeacherAccount._keep({...jsonDecode(res.body) as Map<String, dynamic>, 'token': saved.token});
+  }
+
+  static Future<Map<String, dynamic>> backup(SavedClass c) => _live('GET', c.code, '/backup', teacherKey: c.teacherKey);
+
+  static Future<SavedClass> restore(Map<String, dynamic> backup) async {
+    final m = await _post('/classes/restore', backup, headers: await TeacherAccount.headers());
+    final c = SavedClass('${m['code']}', '${m['title']}', '${m['teacherKey']}');
+    await SavedClass.save(c);
+    return c;
+  }
+
+  /// Excel file with everyone's attendance between two days.
+  static Future<Uint8List> attendanceExcel(SavedClass c, DateTime from, DateTime to) async {
+    String d(DateTime x) => x.toIso8601String().substring(0, 10);
+    final tz = DateTime.now().timeZoneOffset.inMinutes;
+    return (await _teacher('GET', c, '/attendance.xlsx?from=${d(from)}&to=${d(to)}&tz=$tz')).bodyBytes;
   }
 
   // ----- Class library (permanent materials) -----
@@ -145,7 +279,8 @@ class KinoraApi {
     final d = '${day.year}-${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}';
     final tz = DateTime.now().timeZoneOffset.inMinutes;
     final data = jsonDecode((await _teacher('GET', c, '/attendance?day=$d&tz=$tz')).body);
-    return [for (final m in data['students'] as List) AttendanceRow(m['id'], m['name'], m['present'] == true, DateTime.tryParse('${m['firstJoin']}')?.toLocal())];
+    return [for (final m in data['students'] as List) AttendanceRow(m['id'], m['name'], m['present'] == true, DateTime.tryParse('${m['firstJoin']}')?.toLocal(),
+        DateTime.tryParse('${m['lastLeft']}')?.toLocal(), (m['minutes'] as num?)?.toInt(), m['inClass'] == true)];
   }
 
   /// Makes a student a co-teacher, or a normal student again. Works during a class too.
@@ -254,7 +389,7 @@ class KinoraException implements Exception {
   KinoraException(this.message);
   final String message;
   @override
-  String toString() => message;
+  String toString() => trMessage(message);
 }
 
 /// The class uses a waiting room and the teacher has not let this student in yet.
@@ -332,6 +467,54 @@ class SavedClass {
   }
 }
 
+/// Who is asking: the teacher (with the class key) or a student (with their login).
+class ClassAccess {
+  ClassAccess.teacher(SavedClass c)
+      : code = c.code,
+        teacherKey = c.teacherKey,
+        student = null;
+  ClassAccess.student(StudentLogin l)
+      : code = l.code,
+        teacherKey = null,
+        student = l;
+  final String code;
+  final String? teacherKey;
+  final StudentLogin? student;
+  bool get isTeacher => teacherKey != null;
+}
+
+/// The teacher account logged in on this device.
+class TeacherAccount {
+  TeacherAccount(this.token, this.username, this.name);
+  final String token, username, name;
+
+  static Future<TeacherAccount?> load() async {
+    final raw = (await SharedPreferences.getInstance()).getString('teacherAccount');
+    if (raw == null) return null;
+    final m = jsonDecode(raw) as Map;
+    return TeacherAccount('${m['token']}', '${m['username']}', '${m['name'] ?? ''}');
+  }
+
+  static Future<Map<String, String>> headers() async {
+    final a = await load();
+    return {if (a != null) 'X-Teacher-Token': a.token};
+  }
+
+  static Future<void> forget() async => (await SharedPreferences.getInstance()).remove('teacherAccount');
+
+  /// Saves the account and its classes on this device.
+  static Future<TeacherAccount> _keep(Map<String, dynamic> m) async {
+    final a = TeacherAccount('${m['token']}', '${m['username']}', '${m['name'] ?? ''}');
+    await (await SharedPreferences.getInstance())
+        .setString('teacherAccount', jsonEncode({'token': a.token, 'username': a.username, 'name': a.name}));
+    final known = {for (final c in await SavedClass.load()) c.code};
+    for (final c in m['classes'] as List) {
+      if (!known.contains('${c['code']}')) await SavedClass.save(SavedClass('${c['code']}', '${c['title']}', '${c['teacherKey']}'));
+    }
+    return a;
+  }
+}
+
 class SharedFile {
   SharedFile(this.name, this.url, this.size);
   final String name, url;
@@ -368,10 +551,13 @@ class Student {
 }
 
 class AttendanceRow {
-  AttendanceRow(this.id, this.name, this.present, this.firstJoin);
+  AttendanceRow(this.id, this.name, this.present, this.firstJoin, this.lastLeft, this.minutes, this.inClass);
   final String id, name;
-  final bool present;
-  final DateTime? firstJoin;
+  final bool present, inClass;
+  final DateTime? firstJoin, lastLeft;
+
+  /// Time in class; null when it was not measured.
+  final int? minutes;
 }
 
 /// A student's saved login on this device.

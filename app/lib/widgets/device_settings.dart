@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:livekit_client/livekit_client.dart';
 import '../platform.dart';
 import '../services/class_session.dart';
+import '../services/i18n.dart';
 
 /// Choose the microphone, speaker and camera, and turn on data saving.
 Future<void> showDeviceSettings(BuildContext context, ClassSession s) async {
@@ -37,7 +38,7 @@ Future<void> showDeviceSettings(BuildContext context, ClassSession s) async {
                 await choose(list.firstWhere((d) => d.deviceId == id));
               } catch (_) {
                 if (ctx.mounted) {
-                  ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('That device could not be used.')));
+                  ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text(tr('That device could not be used.'))));
                 }
               }
             },
@@ -46,19 +47,19 @@ Future<void> showDeviceSettings(BuildContext context, ClassSession s) async {
       }
 
       return AlertDialog(
-        title: const Text('Sound, camera and data'),
+        title: Text(tr('Sound, camera and data')),
         content: SizedBox(
           width: 400,
           child: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               // Android picks the microphone that belongs to the chosen speaker or headset.
-              if (!isAndroidApp) pick('Microphone', 'audioinput', room.selectedAudioInputDeviceId, room.setAudioInputDevice),
-              pick('Speaker', 'audiooutput', room.selectedAudioOutputDeviceId, room.setAudioOutputDevice),
-              pick('Camera', 'videoinput', room.selectedVideoInputDeviceId, room.setVideoInputDevice),
+              if (!isAndroidApp) pick(tr('Microphone'), 'audioinput', room.selectedAudioInputDeviceId, room.setAudioInputDevice),
+              pick(tr('Speaker'), 'audiooutput', room.selectedAudioOutputDeviceId, room.setAudioOutputDevice),
+              pick(tr('Camera'), 'videoinput', room.selectedVideoInputDeviceId, room.setVideoInputDevice),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Save data'),
-                subtitle: const Text('Hides camera videos. You still hear everyone and see shared screens.'),
+                title: Text(tr('Save data')),
+                subtitle: Text(tr('Hides camera videos. You still hear everyone and see shared screens.')),
                 value: s.lowData,
                 onChanged: (v) {
                   s.setLowData(v);
@@ -68,7 +69,7 @@ Future<void> showDeviceSettings(BuildContext context, ClassSession s) async {
             ]),
           ),
         ),
-        actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Done'))],
+        actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('Done')))],
       );
     }),
   );
