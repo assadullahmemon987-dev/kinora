@@ -121,6 +121,105 @@ void main() {
     expect([ali.canDraw, ali.whiteboard, ali.boardStrokes.length], [false, false, 0]);
   });
 
+  test('shapes reach everyone, a tap leaves nothing, and the eraser finds their edges', () {
+    t.setWhiteboard(true);
+    t.setShape(BoardShape.rectangle);
+    t.start(const Offset(0.5, 0.5));
+    t.end();
+    expect(t.boardStrokes, isEmpty);
+    t.start(const Offset(0.2, 0.2));
+    t.move(const Offset(0.5, 0.5));
+    t.move(const Offset(0.8, 0.8));
+    t.end();
+    final s = ali.boardStrokes.single;
+    expect(s.shape, BoardShape.rectangle);
+    expect(s.points, const [Offset(0.2, 0.2), Offset(0.8, 0.8)]);
+    t.setTool(BoardTool.eraser);
+    t.start(const Offset(0.5, 0.5)); // the empty middle
+    expect(ali.boardStrokes.length, 1);
+    t.start(const Offset(0.5, 0.2)); // the top edge
+    expect(ali.boardStrokes, isEmpty);
+  });
+
+  test('text can be added, changed and removed; students change only their own', () {
+    t.setAllMayDraw(true);
+    t.textEntry(const Offset(0.1, 0.1))('F = ma');
+    expect(ali.boardStrokes.single.text, 'F = ma');
+    expect(ali.textAt(const Offset(0.11, 0.12)), isNull);
+    final old = t.textAt(const Offset(0.11, 0.12))!;
+    t.textEntry(const Offset(0.11, 0.12), old: old)('v = u + at');
+    expect(ali.boardStrokes.single.text, 'v = u + at');
+    t.textEntry(const Offset(0.11, 0.12), old: old)(' ');
+    expect([t.boardStrokes.length, ali.boardStrokes.length], [0, 0]);
+    // Typing goes on the page where it began; a student stopped meanwhile adds nothing.
+    final put = ali.textEntry(const Offset(0.1, 0.1));
+    final late = ali.textEntry(const Offset(0.1, 0.5));
+    t.goToPage(1);
+    put('W = Fd');
+    expect([t.pages[0].length, t.pages[1].length], [1, 0]);
+    t.setAllMayDraw(false);
+    late('no');
+    expect(sara.pages[0].length, 1);
+  });
+
+  test('the teacher turns pages for everyone and each page keeps its drawing', () async {
+    t.setAllMayDraw(true);
+    line(t, 0.1);
+    t.goToPage(1);
+    ali.toggleAnnotating();
+    line(ali, 0.2);
+    line(ali, 0.3);
+    ali.goToPage(0);
+    ali.send({'t': 'pg', 'n': 1, 'i': 0});
+    for (final b in [t, ali, sara]) {
+      expect((b.page, b.pages.map((p) => p.length).toList().toString()), (1, '[1, 2]'));
+    }
+    t.goToPage(0);
+    expect(sara.boardStrokes.single.owner, isNull);
+    final late = c.join('late');
+    await t.syncTo('late');
+    expect((late.page, late.pages.map((p) => p.length).toList().toString()), (0, '[1, 2]'));
+    t.clear();
+    expect(late.pages.map((p) => p.length), [0, 2]);
+    await c.join('t', teacher: true).announce();
+    expect((ali.page, ali.pages.length, ali.boardStrokes.length), (0, 1, 0));
+  });
+
+  testWidgets('the teacher types on the board, turns the page and saves a picture', (tester) async {
+    t.setWhiteboard(true);
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Stack(children: [
+          BoardView(board: t, background: const SizedBox()),
+          Align(alignment: Alignment.topCenter, child: BoardToolbar(board: t)),
+          Align(alignment: Alignment.bottomCenter, child: BoardPages(board: t)),
+        ]),
+      ),
+    ));
+    await tester.tap(find.byTooltip('Text (tap the board to type)'));
+    await tester.pump();
+    await tester.tap(find.byType(BoardView));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'v');
+    await tester.tap(find.text('²'));
+    await tester.tap(find.text('Add'));
+    await tester.pumpAndSettle();
+    expect(ali.boardStrokes.single.text, 'v²');
+    for (final shape in BoardShape.values) {
+      t.setShape(shape);
+      t.start(const Offset(0.2, 0.2));
+      t.move(const Offset(0.6, 0.6));
+      t.end();
+    }
+    await tester.pump();
+    final png = await tester.runAsync(() => boardPicture(t));
+    expect(png!.sublist(1, 4), 'PNG'.codeUnits);
+    await tester.tap(find.byTooltip('New page'));
+    await tester.pump();
+    expect(find.text('Page 2 of 2'), findsOneWidget);
+    expect(ali.page, 1);
+  });
+
   testWidgets('an allowed student draws with the student toolbar', (tester) async {
     t.setAllMayDraw(true);
     ali.toggleAnnotating();
