@@ -33,6 +33,7 @@ Live video classes for Windows and Android: up to 100 students, 2-hour classes, 
 - Polls and quizzes with live counts, shared results and "who answered what"
 - Reactions, and lasting answers next to a name (Yes, No, Slower, Faster, Break)
 - Gallery and speaker view, pin (own screen), spotlight (everyone), focus mode (students see only the teacher)
+- Whiteboard with pens, shapes (arrow, circle, triangle, graph axes...), typed text with physics symbols, up to 30 pages, and saving a page as a picture
 - Private chat, chat rules (everyone, only the teacher, nobody), copy the chat
 - Class timer, choice of microphone, speaker and camera, "Save data" (no camera videos)
 - Shortcuts: Alt+A microphone, Alt+V camera, Alt+Y raise hand

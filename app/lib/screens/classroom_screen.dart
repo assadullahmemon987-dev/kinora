@@ -598,6 +598,8 @@ class _ClassroomScreenState extends State<ClassroomScreen> {
       ),
       if (s.board.drawing)
         Positioned(top: 8, left: 0, right: 70, child: Center(child: BoardToolbar(board: s.board))),
+      // Above the row of student videos when there is one.
+      Positioned(bottom: studentCams.isEmpty ? 8 : 128, left: 0, right: 0, child: Center(child: BoardPages(board: s.board))),
       if (screen != null && camera != null)
         Positioned(right: 12, bottom: 12, width: 220, height: 124, child: _tile(camera, chosen != null && camera == cameraOf(chosen) ? chosen.name : t?.name ?? tr('Teacher'))),
       if (studentCams.isNotEmpty)
